@@ -11,7 +11,7 @@ Produção: https://brejamap.vercel.app (Vercel, projeto ligado ao GitHub; todo 
    2. Se o PR traz migração nova em `supabase/migrations/`, rode-a no **SQL Editor** do Supabase (ou `supabase db push`) **antes** do merge. Todas as migrações podem ser rodadas mais de uma vez.
    3. Faça o merge; a Vercel publica.
    4. Faça a verificação pós-deploy (seção 3).
-2. **Banco novo do zero**: rode `001` a `005` em ordem e importe os bares do OSM (`npm run import:osm`, ver README). Não há mais seed de bares de exemplo.
+2. **Banco novo do zero**: rode `001` a `005` em ordem e importe os bares do OSM (`npm run import:osm`, ver [osm-import.md](./osm-import.md)). Não há mais seed de bares de exemplo.
 3. **Variáveis** (Vercel → Settings → Environment Variables; lista comentada em `.env.example`): obrigatórias `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `USER_EDITS_ENABLED=true`. Opcionais: `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `CONTACT_EMAIL`, `RATE_LIMIT_SALT`, `ADMIN_EMAILS`, `AI_GATEWAY_API_KEY`, `MENU_PHOTO_MODEL`, `MENU_PHOTO_DAILY_LIMIT`. Mudou variável → faça redeploy.
 4. **Desligar escritas em emergência**: `USER_EDITS_ENABLED=false` + redeploy (o mapa continua no ar, só leitura).
 

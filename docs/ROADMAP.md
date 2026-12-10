@@ -106,7 +106,7 @@ Checkpoint: app está no ar e acessível; equipe pode monitorar e reagir.
 
 ## Pós-release (v1.x / próximas features)
 
-Backlog de features priorizadas com base em [MGB_FEATURES_AND_BRAZIL.md](../MGB_FEATURES_AND_BRAZIL.md) e necessidades do mercado brasileiro.
+Backlog de features priorizadas com base em [MGB_FEATURES_AND_BRAZIL.md](./MGB_FEATURES_AND_BRAZIL.md) e necessidades do mercado brasileiro.
 
 ### Implementado nesta rodada (código pronto; migração `005` aplicada em produção)
 
