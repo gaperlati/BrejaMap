@@ -6,7 +6,7 @@ Read this first when starting work in a new session.
 
 - Crowdsourced map of beer prices in bars (Brazil, starting in São Carlos/SP). Production: https://brejamap.vercel.app (Vercel).
 - Stack: Next.js 15.5 (App Router) + React 19 + TypeScript + Tailwind CSS + Google Maps (`@react-google-maps/api`) + Supabase Postgres (project `marksrnjlviagfteprbd`).
-- Migrations `001`–`005` are live in production, and writes are on (`USER_EDITS_ENABLED=true`).
+- Every migration in `supabase/migrations/` is applied to production when its PR merges, and writes are on (`USER_EDITS_ENABLED=true`).
 - Known limit: GET /api/venues returns at most 500 venues per bbox (priced, then user-added, then nearest to the centre) with `truncated: true` and a "zoom in" hint when the area holds more; see docs/features.md §3.1.
 
 ## Where things live
@@ -15,7 +15,7 @@ Read this first when starting work in a new session.
 - `docs/features.md`: detailed spec of every implemented feature, API contracts, DB schema and files.
 - `docs/setup.md`: environment variables, keys, migrations and login setup.
 - `docs/deploy.md`: deploy order (migration before merge), env vars, monitoring, OSM duplicate evidence and the manual test script.
-- `supabase/migrations/001..005_*.sql`: every migration applied in production.
+- `supabase/migrations/`: the database schema, one numbered file per migration.
 
 ## Conventions
 
