@@ -6,7 +6,7 @@ Read this first when starting work in a new session.
 
 - Crowdsourced map of beer prices in bars (Brazil, starting in São Carlos/SP). Production: https://brejamap.vercel.app (Vercel).
 - Stack: Next.js 15.5 (App Router) + React 19 + TypeScript + Tailwind CSS + Google Maps (`@react-google-maps/api`) + Supabase Postgres (project `marksrnjlviagfteprbd`).
-- Every migration in `supabase/migrations/` is applied to production when its PR merges, and writes are on (`USER_EDITS_ENABLED=true`).
+- Every migration in `supabase/migrations/` is live in production: each one is run before its PR merges (see `docs/deploy.md`). Writes are on (`USER_EDITS_ENABLED=true`).
 - Known limit: GET /api/venues returns at most 500 venues per bbox (priced, then user-added, then nearest to the centre) with `truncated: true` and a "zoom in" hint when the area holds more; see docs/features.md §3.1.
 
 ## Where things live
