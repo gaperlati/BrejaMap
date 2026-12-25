@@ -686,3 +686,34 @@ test("upgrade from 005 to 006 keeps every row and records edits from then on", {
     await old.close();
   }
 });
+
+test("rate limits: a refused request adds no counters and leaves the other limits alone", { skip }, async () => {
+  const hit = async (ip, venue) => {
+    const checks = [
+      { bucket: "venue_update_ip", key_hash: ip, max_hits: 10, window_seconds: 600 },
+      { bucket: "venue_update_ip_venue", key_hash: `${ip}|${venue}`, max_hits: 3, window_seconds: 600 },
+    ];
+    return (
+      await asRole("service_role", null, () =>
+        rows("select public.consume_write_rate_limits($1::jsonb) as r", [JSON.stringify(checks)])
+      )
+    )[0].r;
+  };
+  const counters = async () => (await rows("select count(*)::int as n from public.write_rate_limits"))[0].n;
+  const before = await counters();
+
+  let allowed = 0;
+  for (let i = 0; i < 50; i++) if ((await hit("a", i)).allowed) allowed++;
+  assert.equal(allowed, 10);
+  assert.equal((await counters()) - before, 11, "one per IP plus one per bar that was really edited");
+
+  const same = [];
+  for (let i = 0; i < 5; i++) same.push((await hit("b", "x")).allowed);
+  assert.deepEqual(same, [true, true, true, false, false]);
+  const refused = await hit("b", "x");
+  assert.ok(refused.retry_after_seconds > 590 && refused.retry_after_seconds <= 600);
+  assert.equal((await hit("b", "y")).allowed, true, "another bar is still allowed");
+
+  await db.exec("update public.write_rate_limits set reset_at = now() - interval '1 second'");
+  assert.equal((await hit("a", 1)).allowed, true, "the window restarts");
+});

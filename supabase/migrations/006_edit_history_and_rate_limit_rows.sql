@@ -1,4 +1,4 @@
--- BrejaMap: edit history with undo.
+-- BrejaMap: edit history with undo, and fewer rate-limit rows.
 -- Run after 005_price_freshness_and_venue_tags.sql, in Supabase SQL Editor or via supabase db push.
 -- Safe to run more than once. The API does not call anything new here, so it can run before or
 -- after the code is deployed.
@@ -7,6 +7,8 @@
 -- 1. venue_history: the previous version of prices, happy hour, attributes and opening hours, kept
 --    for 180 days. Triggers fill it, so every write path is covered.
 -- 2. restore_venue(id, moment): puts a venue back as it was at that moment. SQL Editor only.
+-- 3. consume_write_rate_limits() stops at the first exhausted limit, so a refused request does not
+--    add counters.
 
 -- 1. History ------------------------------------------------------------------------------------
 
@@ -146,3 +148,84 @@ comment on function public.restore_venue(uuid, timestamptz) is
 revoke all on function public.log_price_history() from public, anon, authenticated, service_role;
 revoke all on function public.log_venue_details_history() from public, anon, authenticated, service_role;
 revoke all on function public.restore_venue(uuid, timestamptz) from public, anon, authenticated, service_role;
+
+-- 3. Rate limits --------------------------------------------------------------------------------
+
+-- Same as in 004, except for the "exit" at the first exhausted limit. Buckets are visited in name
+-- order, so a per-IP limit is checked before the per-(IP, venue) one.
+create or replace function public.consume_write_rate_limits(p_checks jsonb)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_now timestamptz := now();
+  v_check record;
+  v_row public.write_rate_limits%rowtype;
+  v_retry_after integer := 0;
+begin
+  if jsonb_typeof(p_checks) is distinct from 'array' or jsonb_array_length(p_checks) = 0 then
+    raise exception 'p_checks must be a non-empty json array' using errcode = '22023';
+  end if;
+
+  -- Housekeeping: forget windows that ended over a day ago. Skips rows locked by other calls,
+  -- so it never waits on (or deadlocks with) a concurrent request.
+  delete from public.write_rate_limits w
+  using (
+    select bucket, key_hash
+    from public.write_rate_limits
+    where reset_at < v_now - interval '1 day'
+    limit 500
+    for update skip locked
+  ) expired
+  where w.bucket = expired.bucket and w.key_hash = expired.key_hash;
+
+  -- Same lock order in every call (bucket, key_hash) to avoid deadlocks.
+  for v_check in
+    select x.bucket, x.key_hash, x.max_hits, x.window_seconds
+    from jsonb_to_recordset(p_checks) as x(bucket text, key_hash text, max_hits integer, window_seconds integer)
+    order by x.bucket, x.key_hash
+  loop
+    if coalesce(v_check.bucket, '') = '' or coalesce(v_check.key_hash, '') = ''
+      or coalesce(v_check.max_hits, 0) < 1 or coalesce(v_check.window_seconds, 0) < 1 then
+      raise exception 'invalid rate limit check' using errcode = '22023';
+    end if;
+
+    -- Creates the counter, or restarts it when its window is over; locks the row either way.
+    insert into public.write_rate_limits as w (bucket, key_hash, window_started_at, reset_at, hits)
+    values (
+      v_check.bucket, v_check.key_hash, v_now,
+      v_now + make_interval(secs => v_check.window_seconds), 0
+    )
+    on conflict (bucket, key_hash) do update
+      set window_started_at = excluded.window_started_at,
+          reset_at = excluded.reset_at,
+          hits = 0
+      where w.reset_at <= v_now;
+
+    select * into v_row
+    from public.write_rate_limits
+    where bucket = v_check.bucket and key_hash = v_check.key_hash
+    for update;
+
+    if v_row.hits >= v_check.max_hits then
+      v_retry_after := greatest(ceil(extract(epoch from v_row.reset_at - v_now))::integer, 1);
+      exit;
+    end if;
+  end loop;
+
+  if v_retry_after > 0 then
+    return jsonb_build_object('allowed', false, 'retry_after_seconds', v_retry_after);
+  end if;
+
+  update public.write_rate_limits w
+  set hits = w.hits + 1
+  from jsonb_to_recordset(p_checks) as x(bucket text, key_hash text)
+  where w.bucket = x.bucket and w.key_hash = x.key_hash;
+
+  return jsonb_build_object('allowed', true, 'retry_after_seconds', 0);
+end;
+$$;
+
+revoke all on function public.consume_write_rate_limits(jsonb) from public, anon, authenticated;
+grant execute on function public.consume_write_rate_limits(jsonb) to service_role;
