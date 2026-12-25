@@ -4,8 +4,6 @@
  * Returns places without price data – users add prices later.
  */
 
-import type { Venue } from "@/types";
-
 export const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
 const OVERPASS_USER_AGENT = "BrejaMap/1.0 (beer map; low request rate)";
 
@@ -286,43 +284,4 @@ export async function fetchOsmRelation(relationId: number, options: FetchOsmOpti
   const rel = data.elements.find((el) => el.type === "relation" && el.id === relationId);
   if (!rel) throw new Error(`Overpass não devolveu a relação OSM ${relationId}.`);
   return rel;
-}
-
-/**
- * Query Overpass for bars and pubs in the given bounding box, as app venues (no prices).
- */
-export async function fetchBarsFromOsm(bbox: OverpassBbox, options?: FetchOsmOptions): Promise<Venue[]> {
-  const bars = await fetchOsmBars(bbox, options);
-  const createdAt = new Date().toISOString();
-  return bars.map((bar) => ({
-    id: bar.externalId,
-    name: bar.name ?? "Bar (sem nome)",
-    address: bar.address,
-    neighborhood: bar.neighborhood,
-    city: bar.city,
-    state: bar.state,
-    lat: bar.lat,
-    lng: bar.lng,
-    beerPrices: [],
-    hasHappyHour: false,
-    createdAt,
-    fromOsm: true,
-  }));
-}
-
-/**
- * Build a bounding box from a center point and approximate radius in meters.
- */
-export function bboxFromCenter(
-  lat: number,
-  lng: number,
-  radiusMeters: number = 2500
-): OverpassBbox {
-  const deg = radiusMeters / 111320;
-  return {
-    south: lat - deg,
-    west: lng - deg,
-    north: lat + deg,
-    east: lng + deg,
-  };
 }
