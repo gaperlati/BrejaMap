@@ -83,4 +83,4 @@ npm run dev
 
 Abre [http://localhost:3000](http://localhost:3000). Se o backend não estiver configurado, o mapa começa vazio; com o Supabase configurado, “Buscar bares” e o carregamento automático ao pan/zoom passam a usar o banco.
 
-Antes de abrir um PR, rode `npm run lint`, `npm run test:scripts`, `npm run test:db` e `npm run build`.
+Antes de abrir um PR, rode `npm run lint`, `npm run typecheck`, `npm run test:scripts`, `npm run test:db` e `npm run build`. O CI (`.github/workflows/ci.yml`) roda os mesmos em todo PR, sem segredos.

@@ -27,4 +27,4 @@ Read this first when starting work in a new session.
 - UI: concise, self-explanatory controls; don't add explanatory paragraphs that repeat what labels and buttons already say.
 - New API logic goes in `src/lib/handlers/*` (dependencies injected, plain `Response`) so it can be tested with fakes; `src/app/api/**/route.ts` files only wire the Supabase client and `process.env`.
 - A migration that creates a table must also turn RLS on, `revoke all` from `anon`/`authenticated` and `grant` access to `service_role`: Supabase grants nothing on new tables by default.
-- Run `npm run lint`, `npm run test:scripts`, `npm run test:db` and `npm run build` before pushing; all must pass with no errors or warnings. `test:db` applies every migration to an in-memory Postgres (PGlite devDependency) and must never be skipped.
+- Run `npm run lint`, `npm run typecheck`, `npm run test:scripts`, `npm run test:db` and `npm run build` before pushing (CI runs the same on every PR, see `.github/workflows/ci.yml`); all must pass with no errors or warnings. `test:db` applies every migration to an in-memory Postgres (PGlite devDependency) and must never be skipped.

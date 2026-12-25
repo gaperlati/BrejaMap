@@ -42,7 +42,7 @@ npm run dev                  # http://localhost:3000
 
 Without Supabase configured, the map loads empty. The full setup (Supabase project, migrations, login and Google Maps key restrictions) is in [docs/setup.md](docs/setup.md), and importing bars is in [docs/osm-import.md](docs/osm-import.md). Both are in Portuguese, like the rest of [docs/](docs/).
 
-Before opening a PR, run `npm run lint`, `npm run test:scripts`, `npm run test:db` and `npm run build`.
+Before opening a PR, run `npm run lint`, `npm run typecheck`, `npm run test:scripts`, `npm run test:db` and `npm run build`. CI runs the same checks.
 
 ## Data
 

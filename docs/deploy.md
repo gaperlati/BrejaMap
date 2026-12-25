@@ -7,7 +7,7 @@ Produção: https://brejamap.vercel.app (Vercel, projeto ligado ao GitHub; todo 
 ## 1. Processo de deploy
 
 1. **Migrações primeiro**. O código novo pode depender de funções/tabelas novas; o merge em `master` publica na hora. Ordem:
-   1. Abra o PR e espere os checks (`npm run lint`, `npm run test:scripts`, `npm run test:db`, `npm run build`).
+   1. Abra o PR e espere o CI ficar verde (lint, tipos, `test:scripts`, `test:db` e build, em `.github/workflows/ci.yml`).
    2. Se o PR traz migração nova em `supabase/migrations/`, rode-a no **SQL Editor** do Supabase (ou `supabase db push`) **antes** do merge. Toda migração pode ser rodada de novo, mas refazer uma antiga exige rodar também as seguintes, em ordem: a 004 sozinha depois da 005 recria a versão antiga de `update_venue_and_prices` ao lado da nova, e toda edição passa a responder 500 até a 005 rodar outra vez.
    3. Faça o merge; a Vercel publica.
    4. Faça a verificação pós-deploy (seção 3).
