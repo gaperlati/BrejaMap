@@ -7,6 +7,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { NextRequest } from "next/server";
+import { POST as reportVenue } from "@/app/api/venues/[id]/report/route";
 import type { HandlerDeps } from "./common";
 import { listFavorites, setFavorite, getRating, setRating } from "./social";
 import { getReviewQueue, resolveReview } from "./admin";
@@ -264,6 +266,19 @@ test("confirmPrice validates ids, rate-limits per IP and venue, and maps stale i
 
   const stale = await confirmPrice(deps(db), req("POST", { body: { priceId: "33333333-3333-4444-8555-666666666666" } }), VENUE);
   assert.equal(stale.status, 404);
+});
+
+test("writes without login are refused when another site starts them", async () => {
+  const { db, rpcCalls } = fakeDb({ rpc: { confirm_beer_price: () => ({ data: VENUE_PAYLOAD, error: null }) } });
+  const from = (site: string) => req("POST", { body: { priceId: PRICE }, headers: { "sec-fetch-site": site } });
+  assert.equal((await confirmPrice(deps(db), from("cross-site"), VENUE)).status, 403);
+  assert.equal(rpcCalls.length, 0);
+  assert.equal((await confirmPrice(deps(db), from("same-origin"), VENUE)).status, 200);
+
+  const params = { params: Promise.resolve({ id: "not-a-uuid" }) };
+  assert.equal((await reportVenue(from("cross-site") as NextRequest, params)).status, 403);
+  assert.equal((await reportVenue(from("same-origin") as NextRequest, params)).status, 400, "passed the check");
+  assert.equal((await reportVenue(req("POST") as NextRequest, params)).status, 400, "older browsers send no header");
 });
 
 test("confirmPrice fails closed when the rate limit can't be checked", async (t) => {

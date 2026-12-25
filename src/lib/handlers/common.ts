@@ -34,6 +34,14 @@ export function writesBlocked(env: Env): Response | null {
   return null;
 }
 
+/**
+ * 403 when a browser says the request was started by another site. For writes without login: they
+ * send no Authorization header, so the browser asks for no CORS permission before a plain POST.
+ */
+export function crossSiteBlocked(request: Request): Response | null {
+  return request.headers.get("sec-fetch-site") === "cross-site" ? json({ error: "Cross-site request" }, 403) : null;
+}
+
 /** 429 with Retry-After, 500 when limits can't be checked (fails closed), or null to proceed. */
 export async function rateLimited(client: RpcClient, checks: RateLimitCheck[]): Promise<Response | null> {
   const result = await consumeRateLimits(client, checks);

@@ -8,10 +8,10 @@ import { isUuid } from "../ids";
 import { fetchRatingSummaries, withRating } from "../venue-ratings";
 import { runVenueWrite } from "../venue-writes";
 import { clientIp, confirmRateLimitChecks, rateLimitSalt } from "../write-guards";
-import { json, notConfigured, rateLimited, readJsonObject, writesBlocked, type HandlerDeps } from "./common";
+import { crossSiteBlocked, json, notConfigured, rateLimited, readJsonObject, writesBlocked, type HandlerDeps } from "./common";
 
 export async function confirmPrice(deps: HandlerDeps, request: Request, venueId: string): Promise<Response> {
-  const blocked = writesBlocked(deps.env);
+  const blocked = writesBlocked(deps.env) ?? crossSiteBlocked(request);
   if (blocked) return blocked;
 
   const priceId = (await readJsonObject(request))?.priceId;
