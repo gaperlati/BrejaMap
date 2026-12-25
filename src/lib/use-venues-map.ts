@@ -12,7 +12,7 @@ import {
   saveErrorMessage,
 } from "@/lib/api";
 import type { Bounds } from "@/lib/geo";
-import { attachMapHandle, type MapHandle } from "@/lib/mapHandle";
+import { attachMapHandle, type MapHandle, type MapViewport } from "@/lib/mapHandle";
 import { getAccessToken } from "@/lib/supabase-browser";
 import { createVenueAreaLoader, projectViewportBounds } from "@/lib/venue-area-loader";
 import {
@@ -116,14 +116,10 @@ export function useVenuesMap() {
 
   // Sync map view to state when user pans/zooms; clear venues when zoom < threshold; trigger auto-load when zoom >= threshold
   const handleMapBoundsChange = useCallback(
-    (bounds: Bounds, zoom: number, reason: "idle" | "changing") => {
+    ({ bounds, center, zoom }: MapViewport, reason: "idle" | "changing") => {
       // Evita feedback/jank: enquanto o usuário arrasta, não sincronizamos center/zoom/state
       // com props (isso causa loop com `map.panTo`/`map.setZoom` no componente Map).
       if (reason === "idle") {
-        const center = {
-          lat: (bounds.south + bounds.north) / 2,
-          lng: (bounds.west + bounds.east) / 2,
-        };
         // The first idle report at the default view comes from the initial mount, not the user.
         if (
           zoom !== DEFAULT_ZOOM ||

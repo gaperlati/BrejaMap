@@ -5,7 +5,7 @@ import { GoogleMap, Marker } from "@react-google-maps/api";
 import { track } from "@vercel/analytics";
 import type { Venue } from "@/types";
 import { useGoogleMaps } from "@/lib/use-google-maps";
-import { createMapHandle, type MapBounds, type MapHandle } from "@/lib/mapHandle";
+import { createMapHandle, createViewportReporter, type MapHandle, type MapViewport } from "@/lib/mapHandle";
 import {
   clusterMapVenues,
   formatPriceLabel,
@@ -13,8 +13,6 @@ import {
   type ClusterMarkerItem,
   type VenueMarkerItem,
 } from "@/lib/map-markers";
-
-export type { MapBounds, MapHandle };
 
 const MAP_CONTAINER_STYLE = { width: "100%", height: "100%" };
 
@@ -52,11 +50,7 @@ interface MapProps {
   selectedVenueId: string | null;
   onSelectVenue: (id: string | null) => void;
   getMinPrice: (v: Venue) => number;
-  onBoundsChange?: (
-    bounds: MapBounds,
-    zoom: number,
-    reason: "idle" | "changing"
-  ) => void;
+  onBoundsChange?: (viewport: MapViewport, reason: "idle" | "changing") => void;
   /**
    * Called with a handle to the live map once it is created. The returned
    * function (if any) runs when that map goes away (unmount, `onUnmount`,
@@ -183,7 +177,6 @@ export function Map({
   const initialCenterSet = useRef(false);
   const boundsListenerRef = useRef<google.maps.MapsEventListener | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastReportedRef = useRef<string>("");
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== "undefined" &&
     window.matchMedia(`(max-width: ${MOBILE_MAP_MAX_WIDTH_PX}px)`).matches
@@ -222,7 +215,6 @@ export function Map({
   }, [mapFailure]);
 
   const onLoad = useCallback((mapInstance: google.maps.Map) => {
-    lastReportedRef.current = "";
     setMap(mapInstance);
   }, []);
 
@@ -292,23 +284,7 @@ export function Map({
   // Report bounds and zoom on idle so parent can sync state (and clear venues when zoom < 14)
   useEffect(() => {
     if (!map || !onBoundsChange) return;
-    const report = (reason: "idle" | "changing") => {
-      const bounds = map.getBounds();
-      const zoomLevel = map.getZoom();
-      if (!bounds || zoomLevel == null) return;
-      const ne = bounds.getNorthEast();
-      const sw = bounds.getSouthWest();
-      const bbox: MapBounds = {
-        south: sw.lat(),
-        west: sw.lng(),
-        north: ne.lat(),
-        east: ne.lng(),
-      };
-      const key = `${zoomLevel}-${bbox.south.toFixed(4)}-${bbox.west.toFixed(4)}`;
-      if (key === lastReportedRef.current) return;
-      lastReportedRef.current = key;
-      onBoundsChange(bbox, zoomLevel, reason);
-    };
+    const report = createViewportReporter(map, onBoundsChange);
 
     let lastBoundsChangedReportAt = 0;
     const onBoundsChanged = () => {
