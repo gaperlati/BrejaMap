@@ -16,17 +16,19 @@ export function venueDedupKey(venue: Venue): string {
   return `${normalizedName}|${latKey}|${lngKey}`;
 }
 
-/** Positive when `a` should be kept over `b`: user-added, then priced, then most recent. */
+/**
+ * Positive when `a` should be kept over `b`: priced, then oldest, so the original bar stays when
+ * the same place is added again.
+ */
 export function comparePlacePriority(a: Venue, b: Venue): number {
   return (
-    Number(!!a.userAdded) - Number(!!b.userAdded) ||
     Number(a.beerPrices.length > 0) - Number(b.beerPrices.length > 0) ||
-    (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0)
+    (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)
   );
 }
 
 export function pickPreferredVenue(current: Venue, candidate: Venue): Venue {
-  // Prefer user-added rows, then rows with beer prices, then most recent row (ties: candidate).
+  // Ties (same createdAt): candidate.
   return comparePlacePriority(candidate, current) >= 0 ? candidate : current;
 }
 

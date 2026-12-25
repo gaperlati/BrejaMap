@@ -354,18 +354,15 @@ test("VenueBboxCache.replaceVenue updates every cached copy of the saved venue",
   assert.equal(entry.venues[1], other);
 });
 
-test("comparePlacePriority: user-added beats priced beats newer (dates no longer dominate)", () => {
-  const olderPriced = venue({
-    id: "priced",
-    createdAt: "2020-01-01T00:00:00Z",
-    beerPrices: [{ type: "lata", label: "Skol", priceBRL: 5 }],
-  });
-  const newerEmpty = venue({ id: "empty", createdAt: "2026-10-30T00:00:00Z" });
-  assert.ok(comparePlacePriority(olderPriced, newerEmpty) > 0);
-  assert.equal(dedupeVenuesByPlace([olderPriced, newerEmpty])[0].id, "priced");
-  assert.deepEqual(mergeExternalVenues([olderPriced, newerEmpty], []).map((v) => v.id), ["priced"]);
-  const oldUserAdded = venue({ id: "user", createdAt: "2019-01-01T00:00:00Z", userAdded: true });
-  assert.ok(comparePlacePriority(oldUserAdded, olderPriced) > 0);
+test("comparePlacePriority: priced beats unpriced, then older beats newer", () => {
+  const beerPrices = [{ type: "lata" as const, label: "Skol", priceBRL: 5 }];
+  const priced = venue({ id: "priced", createdAt: "2026-10-30T00:00:00Z", beerPrices });
+  const olderEmpty = venue({ id: "empty", createdAt: "2020-01-01T00:00:00Z" });
+  assert.ok(comparePlacePriority(priced, olderEmpty) > 0);
+  assert.equal(dedupeVenuesByPlace([priced, olderEmpty])[0].id, "priced");
+  assert.deepEqual(mergeExternalVenues([priced, olderEmpty], []).map((v) => v.id), ["priced"]);
+  const newerUserAdded = venue({ id: "user", createdAt: "2026-11-30T00:00:00Z", userAdded: true, beerPrices });
+  assert.ok(comparePlacePriority(priced, newerUserAdded) > 0);
 });
 
 test("collapseOsmNearDuplicates merges same-name OSM entries within 25 m only", () => {

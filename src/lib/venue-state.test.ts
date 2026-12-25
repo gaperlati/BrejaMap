@@ -118,14 +118,12 @@ test("mergeExternalVenues keeps a full 500-venue API response", () => {
   assert.equal(mergeExternalVenues([], fresh).length, 500);
 });
 
-test("mergeExternalVenues dedupes by place preferring user-added, then priced, then newer", () => {
-  // The user-added/priced bonuses are added to the createdAt timestamp, so they break ties
-  // between entries created at the same time; otherwise the newer entry wins.
+test("mergeExternalVenues dedupes by place preferring priced, then older", () => {
   const place = { name: " Bar do Zé ", lat: -22.0, lng: -47.9 };
-  const userAdded = venue({ id: "u", ...place, userAdded: true, createdAt: "2026-06-01T00:00:00.000Z" });
+  const userAdded = venue({ id: "u", ...place, userAdded: true, createdAt: "2026-05-01T00:00:00.000Z" });
   const priced = venue({ id: "p", ...place, beerPrices: [chope(9)], createdAt: "2026-06-01T00:00:00.000Z" });
-  assert.deepEqual(ids(mergeExternalVenues([userAdded, priced], [])), ["u"]);
-  assert.deepEqual(ids(mergeExternalVenues([priced, userAdded], [])), ["u"]);
+  assert.deepEqual(ids(mergeExternalVenues([userAdded, priced], [])), ["p"]);
+  assert.deepEqual(ids(mergeExternalVenues([priced, userAdded], [])), ["p"]);
 
   const external = venue({
     id: "g1",
@@ -138,8 +136,8 @@ test("mergeExternalVenues dedupes by place preferring user-added, then priced, t
 
   const older = venue({ id: "old", ...place, createdAt: "2025-01-01T00:00:00.000Z" });
   const newer = venue({ id: "new", ...place, createdAt: "2026-01-01T00:00:00.000Z" });
-  assert.deepEqual(ids(mergeExternalVenues([newer, older], [])), ["new"]);
-  assert.deepEqual(ids(mergeExternalVenues([older, newer], [])), ["new"]);
+  assert.deepEqual(ids(mergeExternalVenues([newer, older], [])), ["old"]);
+  assert.deepEqual(ids(mergeExternalVenues([older, newer], [])), ["old"]);
 });
 
 test("filterAndSortVenues drops venues outside the map bounds", () => {

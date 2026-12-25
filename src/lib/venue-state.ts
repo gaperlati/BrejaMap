@@ -190,7 +190,7 @@ export function isFromExternal(venue: Venue): boolean {
  * Merges freshly loaded external venues into the current state: external venues
  * already in state keep their prices, the external set is capped at `maxExternal`
  * (previously loaded venues are evicted first, oldest first) and venues at the same place
- * are deduplicated, preferring user-added, then priced, then newer entries.
+ * are deduplicated, preferring priced, then older entries (see `comparePlacePriority`).
  */
 export function mergeExternalVenues(
   prevVenues: Venue[],
