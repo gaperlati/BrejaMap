@@ -79,20 +79,20 @@ export class VenueBboxCache {
   }
 
   /**
-   * Swaps every cached copy of `venue` (same id) for the saved version, so panning back to a
-   * cached area never shows prices, confirmations or attributes from before an edit.
+   * Swaps every cached copy of these venues (same id) for the newer version, so panning back to
+   * a cached area never shows prices, confirmations or attributes from before a change.
    */
-  replaceVenue(venue: Venue): void {
+  replaceVenues(venues: Venue[]): void {
+    const newer = new Map(venues.map((v) => [v.id, v]));
     for (const entry of this.entries.values()) {
-      if (entry.venues.some((v) => v.id === venue.id)) {
-        entry.venues = entry.venues.map((v) => (v.id === venue.id ? venue : v));
-      }
+      entry.venues = entry.venues.map((v) => newer.get(v.id) ?? v);
     }
   }
 
   set(bounds: Bounds, requestBounds: Bounds, entry: VenueCacheEntry): void {
     const key = bboxCacheKey(bounds);
     this.entries.delete(key);
+    this.replaceVenues(entry.venues);
     if (this.entries.size >= this.maxEntries) {
       const firstKey = this.entries.keys().next().value;
       if (firstKey != null) this.entries.delete(firstKey);
@@ -187,10 +187,10 @@ export function isFromExternal(venue: Venue): boolean {
 }
 
 /**
- * Merges freshly loaded external venues into the current state: external venues
- * already in state keep their prices, the external set is capped at `maxExternal`
- * (previously loaded venues are evicted first, oldest first) and venues at the same place
- * are deduplicated, preferring priced, then older entries (see `comparePlacePriority`).
+ * Merges freshly loaded venues into the current state: the fresh copy of a venue always replaces
+ * the one in state, the external set is capped at `maxExternal` (previously loaded venues are
+ * evicted first, oldest first) and venues at the same place are deduplicated, preferring priced,
+ * then older entries (see `comparePlacePriority`).
  */
 export function mergeExternalVenues(
   prevVenues: Venue[],
@@ -198,12 +198,9 @@ export function mergeExternalVenues(
   maxExternal: number = MAX_EXTERNAL_VENUES
 ): Venue[] {
   const fresh = new Map<string, Venue>(newVenues.map((v) => [v.id, v]));
-  const rest = prevVenues.filter((v) => !isFromExternal(v));
-  const previousOnly: Venue[] = [];
-  for (const v of prevVenues.filter(isFromExternal)) {
-    if (!fresh.has(v.id)) previousOnly.push(v);
-    else if (v.beerPrices.length > 0) fresh.set(v.id, v);
-  }
+  const notReloaded = prevVenues.filter((v) => !fresh.has(v.id));
+  const rest = notReloaded.filter((v) => !isFromExternal(v));
+  const previousOnly = notReloaded.filter(isFromExternal);
   // Fresh venues come in API priority order (priced, user-added, nearest): keep them all
   // (up to the cap, head first) and evict previous-only venues, oldest first.
   const freshList = Array.from(fresh.values()).slice(0, maxExternal);

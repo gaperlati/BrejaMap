@@ -365,13 +365,13 @@ test("rating sort puts well-rated venues first and few-rating venues last", () =
 
 // --- Cache and dedupe ---------------------------------------------------------------------------
 
-test("VenueBboxCache.replaceVenue updates every cached copy of the saved venue", () => {
+test("VenueBboxCache.replaceVenues updates every cached copy of the saved venue", () => {
   const cache = new VenueBboxCache(5);
   const old = venue({ id: "a", beerPrices: [{ type: "lata", label: "Skol", priceBRL: 5 }] });
   const other = venue({ id: "b" });
   cache.set(bounds, bounds, { venues: [old, other], truncated: false });
   const saved = { ...old, beerPrices: [{ type: "lata" as const, label: "Skol", priceBRL: 6 }] };
-  cache.replaceVenue(saved);
+  cache.replaceVenues([saved]);
   const entry = cache.get(bounds)!;
   assert.equal(entry.venues[0], saved);
   assert.equal(entry.venues[1], other);

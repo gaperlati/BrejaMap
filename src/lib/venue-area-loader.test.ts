@@ -187,6 +187,33 @@ test("debounced pan/zoom reports load only the last target", () => {
   assert.ok(contains(fetches[0].bounds, SAO_PAULO));
 });
 
+test("a save made while an area loads is not undone by the older answer", async () => {
+  const { loader, fetches, events, cache } = setup();
+  const old = venue("sc", SAO_CARLOS);
+  const saved = { ...old, beerPrices: [{ type: "chope" as const, label: "Chope", priceBRL: 9 }] };
+  loader.request(SC_BOUNDS, 13, "now");
+  loader.replaceVenue(saved);
+  fetches[0].resolve({ venues: [old], truncated: false });
+  await settle();
+  assert.deepEqual(events.at(-1), { kind: "loaded", entry: { venues: [saved], truncated: false } });
+  assert.deepEqual(cache.get(SC_BOUNDS)?.venues, [saved]);
+
+  // Loads started after the save show what the server says.
+  loader.request(SP_BOUNDS, 13, "now");
+  fetches[1].resolve({ venues: [old], truncated: false });
+  await settle();
+  assert.deepEqual(events.at(-1), { kind: "loaded", entry: { venues: [old], truncated: false } });
+});
+
+test("“Buscar bares” asks the server again even for a cached area", async () => {
+  const { loader, fetches } = setup();
+  loader.request(SC_BOUNDS, 13, "now");
+  fetches[0].resolve({ venues: [venue("sc", SAO_CARLOS)], truncated: false });
+  await settle();
+  loader.request(SC_BOUNDS, 13, "manual");
+  assert.equal(fetches.length, 2);
+});
+
 test("cancel drops pending and in-flight loads", async () => {
   const { loader, fetches, clock, loadedIds } = setup();
   loader.request(SC_BOUNDS, 13, "now");

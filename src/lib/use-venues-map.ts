@@ -68,8 +68,6 @@ export function useVenuesMap() {
   /** Set once the user pans/zooms, searches or locates; startup geolocation then won't recenter. */
   const userInteractedRef = useRef(false);
 
-  /** Responses per area; edits patch it (`replaceVenue`) so cached views never go stale. */
-  const [areaCache] = useState(() => new VenueBboxCache(PLACES_CACHE_MAX_ENTRIES));
   /** Cache + debounce + latest-wins loading of the venues of the current area. */
   const [loader] = useState(() =>
     createVenueAreaLoader({
@@ -78,7 +76,7 @@ export function useVenuesMap() {
           venues: apiVenues.map(apiVenueToVenue),
           truncated,
         })),
-      cache: areaCache,
+      cache: new VenueBboxCache(PLACES_CACHE_MAX_ENTRIES),
       minZoom: PLACES_ZOOM_THRESHOLD,
       debounceMs: AUTO_LOAD_DEBOUNCE_MS,
       overscanFactor: OVERSCAN_FACTOR,
@@ -284,9 +282,9 @@ export function useVenuesMap() {
    * every cached area, so a later pan back to a cached view shows the saved version.
    */
   const handleVenueSaved = useCallback((saved: Venue) => {
-    areaCache.replaceVenue(saved);
+    loader.replaceVenue(saved);
     setVenues((prev) => prev.map((v) => (v.id === saved.id ? saved : v)));
-  }, [areaCache]);
+  }, [loader]);
 
   /** `attributes` holds only what the user changed (absent = unchanged, null = clear). */
   const handleUpdateVenuePrices = useCallback(

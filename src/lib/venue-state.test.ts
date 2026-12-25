@@ -68,12 +68,15 @@ test("getMinBeerPrice returns the cheapest price or Infinity without prices", ()
   assert.equal(getMinBeerPrice(venue({ id: "b" })), Infinity);
 });
 
-test("mergeExternalVenues keeps prices already known for an external venue", () => {
-  const priced = venue({ id: "g1", fromGoogle: true, beerPrices: [chope(10)] });
-  const fresh = venue({ id: "g1", fromGoogle: true, name: "Bar g1" });
-  const merged = mergeExternalVenues([priced], [fresh]);
-  assert.equal(merged.length, 1);
-  assert.deepEqual(merged[0].beerPrices, [chope(10)]);
+test("mergeExternalVenues shows the prices the server sent last", () => {
+  const onScreen = venue({ id: "o1", fromOsm: true, beerPrices: [chope(10), lata(5)] });
+  const changed = venue({ id: "o1", fromOsm: true, beerPrices: [chope(14)] });
+  assert.deepEqual(mergeExternalVenues([onScreen], [changed]), [changed]);
+  const removed = venue({ id: "o1", fromOsm: true });
+  assert.deepEqual(mergeExternalVenues([onScreen], [removed]), [removed]);
+  const userAdded = venue({ id: "u1", userAdded: true, beerPrices: [chope(10)] });
+  const userAddedChanged = { ...userAdded, beerPrices: [chope(14)] };
+  assert.deepEqual(mergeExternalVenues([userAdded], [userAddedChanged]), [userAddedChanged]);
 });
 
 test("mergeExternalVenues replaces an unpriced external venue with the fresh copy", () => {
@@ -314,6 +317,18 @@ test("VenueBboxCache never treats a truncated response as complete for a zoomed-
   // The zoomed-in fetch is complete and then serves itself.
   cache.set(ZOOMED_IN, ZOOMED_IN, { venues: [], truncated: false });
   assert.deepEqual(cache.get(ZOOMED_IN), { venues: [], truncated: false });
+});
+
+test("VenueBboxCache: a newer response updates the same bar in every cached area", () => {
+  const cache = new VenueBboxCache(5);
+  const old = venue({ id: "a", fromOsm: true, beerPrices: [chope(10)] });
+  const other = venue({ id: "b", fromOsm: true });
+  cache.set(VIEW, VIEW_REQUEST, { venues: [old, other], truncated: false });
+  const current = venue({ id: "a", fromOsm: true, beerPrices: [chope(14)] });
+  const neighbour = { ...VIEW, south: -23.55, north: -23.45 };
+  cache.set(neighbour, neighbour, { venues: [current], truncated: false });
+  // Panning back must not bring R$ 10 back.
+  assert.deepEqual(cache.get(VIEW)?.venues, [current, other]);
 });
 
 test("VenueBboxCache evicts the oldest entry when full", () => {
