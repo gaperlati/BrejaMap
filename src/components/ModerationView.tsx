@@ -41,17 +41,22 @@ export function ModerationView() {
     if (userId) void load();
   }, [userId, load]);
 
-  const resolve = async (venueId: string, action: "dismiss" | "verify") => {
+  const resolve = async (venue: ReviewQueueVenue, action: "dismiss" | "verify") => {
     setActionError(null);
     try {
       const token = await getAccessToken();
       if (!token) throw new Error("no session");
-      await resolveReview(venueId, action, token);
+      await resolveReview(venue, action, token);
       setQueue((prev) =>
-        prev.status === "ready" ? { status: "ready", venues: prev.venues.filter((v) => v.id !== venueId) } : prev
+        prev.status === "ready" ? { status: "ready", venues: prev.venues.filter((v) => v.id !== venue.id) } : prev
       );
-    } catch {
-      setActionError("Não foi possível concluir. Tente novamente.");
+    } catch (e) {
+      if ((e as ApiError).status === 409) {
+        setActionError(`${venue.name} foi editado depois que a fila carregou. Confira os preços atuais.`);
+        await load();
+      } else {
+        setActionError("Não foi possível concluir. Tente novamente.");
+      }
     }
   };
 
@@ -112,14 +117,14 @@ export function ModerationView() {
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => resolve(v.id, "verify")}
+                onClick={() => resolve(v, "verify")}
                 className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white hover:bg-emerald-500"
               >
                 Preços conferidos
               </button>
               <button
                 type="button"
-                onClick={() => resolve(v.id, "dismiss")}
+                onClick={() => resolve(v, "dismiss")}
                 className="rounded-lg border border-stone-600 px-3 py-1.5 text-sm text-stone-300 hover:bg-stone-800"
               >
                 Dispensar alerta

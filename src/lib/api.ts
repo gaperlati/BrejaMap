@@ -258,16 +258,19 @@ export async function fetchReviewQueue(accessToken: string): Promise<ReviewQueue
   return (body.venues as ReviewQueueVenue[] | undefined) ?? [];
 }
 
-/** POST /api/admin/venues/[id]/resolve. */
+/**
+ * POST /api/admin/venues/[id]/resolve. Send the queue entry as it was shown: the API answers 409
+ * when the bar was edited since then.
+ */
 export async function resolveReview(
-  venueId: string,
+  { id: venueId, lastEditedAt }: Pick<ReviewQueueVenue, "id" | "lastEditedAt">,
   action: "dismiss" | "verify",
   accessToken: string
 ): Promise<void> {
   const res = await fetch(`/api/admin/venues/${encodeURIComponent(venueId)}/resolve`, {
     method: "POST",
     headers: jsonHeaders(accessToken),
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, lastEditedAt }),
   });
   await throwIfNotOk(res);
 }

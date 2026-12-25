@@ -51,7 +51,7 @@ function fakeDb(options: {
       const op: Op = { table, calls: [] };
       ops.push(op);
       const builder: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "order", "limit", "upsert", "delete", "update", "maybeSingle"]) {
+      for (const m of ["select", "eq", "order", "limit", "upsert", "delete", "update", "is", "maybeSingle"]) {
         builder[m] = (...args: unknown[]) => {
           op.calls.push([m, args]);
           return builder;
@@ -178,12 +178,13 @@ test("admin routes deny by default, deny unconfirmed e-mails and allow listed mo
     tableResult: (op) =>
       op.calls.some(([m]) => m === "update") ? { data: [{ id: VENUE }], error: null } : { data: [], error: null },
   });
+  const lastEditedAt = "2026-11-06T17:40:45.123456+00:00";
   assert.equal((await getReviewQueue(deps(db), req("GET", { token: "alice" }))).status, 403, "ADMIN_EMAILS unset");
   const env = { ADMIN_EMAILS: "ALICE@example.com,bob@example.com" };
   assert.equal((await getReviewQueue(deps(db, env), req("GET"))).status, 403);
   assert.equal((await getReviewQueue(deps(db, env), req("GET", { token: "bob" }))).status, 403, "unconfirmed");
   assert.equal(
-    (await resolveReview(deps(db, env), req("POST", { token: "bob", body: { action: "verify" } }), VENUE)).status,
+    (await resolveReview(deps(db, env), req("POST", { token: "bob", body: { action: "verify", lastEditedAt } }), VENUE)).status,
     403
   );
   assert.equal(ops.length, 0, "no table access before the admin check passes");
@@ -191,25 +192,44 @@ test("admin routes deny by default, deny unconfirmed e-mails and allow listed mo
   assert.equal((await getReviewQueue(deps(db, env), req("GET", { token: "alice" }))).status, 200);
   assert.deepEqual(eqArgs(ops[0]), [["needs_review", true]]);
   assert.equal(
-    (await resolveReview(deps(db, env), req("POST", { token: "alice", body: { action: "nuke" } }), VENUE)).status,
+    (await resolveReview(deps(db, env), req("POST", { token: "alice", body: { action: "nuke", lastEditedAt } }), VENUE)).status,
     400
   );
-  const ok = await resolveReview(deps(db, env), req("POST", { token: "alice", body: { action: "verify" } }), VENUE);
+  const ok = await resolveReview(deps(db, env), req("POST", { token: "alice", body: { action: "verify", lastEditedAt } }), VENUE);
   assert.equal(ok.status, 200);
   const update = ops[1].calls.find(([m]) => m === "update")!;
   assert.deepEqual(update[1][0], { needs_review: false, prices_unverified: false });
-  await resolveReview(deps(db, env), req("POST", { token: "alice", body: { action: "dismiss" } }), VENUE);
+  await resolveReview(deps(db, env), req("POST", { token: "alice", body: { action: "dismiss", lastEditedAt } }), VENUE);
   assert.deepEqual(ops[2].calls.find(([m]) => m === "update")![1][0], { needs_review: false });
 });
 
-test("admin resolve answers 404 when no venue was updated", async () => {
-  const { db } = fakeDb({ users: { alice: ALICE }, tableResult: () => ({ data: [], error: null }) });
-  const res = await resolveReview(
-    deps(db, { ADMIN_EMAILS: "alice@example.com" }),
-    req("POST", { token: "alice", body: { action: "dismiss" } }),
-    VENUE
-  );
-  assert.equal(res.status, 404);
+test("admin resolve only applies to the version of the bar the moderator saw", async () => {
+  const env = { ADMIN_EMAILS: "alice@example.com" };
+  const resolve = (exists: boolean, body: unknown) => {
+    const fake = fakeDb({
+      users: { alice: ALICE },
+      tableResult: (op) => ({
+        data: op.calls.some(([m]) => m === "update") ? [] : exists ? { id: VENUE } : null,
+        error: null,
+      }),
+    });
+    return resolveReview(deps(fake.db, env), req("POST", { token: "alice", body }), VENUE).then((res) => ({ res, ops: fake.ops }));
+  };
+  const lastEditedAt = "2026-11-06T17:40:45.123456+00:00";
+
+  const edited = await resolve(true, { action: "verify", lastEditedAt });
+  assert.equal(edited.res.status, 409, "edited after the queue was loaded");
+  assert.deepEqual(eqArgs(edited.ops[0]), [["id", VENUE], ["last_edited_at", lastEditedAt]]);
+  assert.equal((await resolve(false, { action: "verify", lastEditedAt })).res.status, 404, "no such bar");
+
+  const neverEdited = await resolve(true, { action: "dismiss", lastEditedAt: null });
+  assert.deepEqual(neverEdited.ops[0].calls.find(([m]) => m === "is")![1], ["last_edited_at", null]);
+
+  for (const body of [{ action: "verify" }, { action: "verify", lastEditedAt: "yesterday" }, { action: "verify", lastEditedAt: 5 }]) {
+    const { res, ops } = await resolve(true, body);
+    assert.equal(res.status, 400);
+    assert.equal(ops.length, 0);
+  }
 });
 
 // --- Price confirmation -------------------------------------------------------------------------

@@ -333,7 +333,7 @@ Ao selecionar um bar no mapa ou na lista:
 
 - **Acesso**: só para quem está logado com e-mail **confirmado** listado em `ADMIN_EMAILS` (variável do servidor, separada por vírgulas). Sem a variável, ninguém entra (403 para todos); a página mostra “Acesso restrito a moderadores”.
 - **Fila**: bares com `needs_review` (vindos de “Sinalizar preços incorretos”), editados mais recentemente primeiro, com os preços e a data de cada um (`GET /api/admin/review-queue`, até 100).
-- **Ações** (`POST /api/admin/venues/[id]/resolve`, respeita `USER_EDITS_ENABLED`): **Preços conferidos** (`verify`: limpa `needs_review` e “Preços não verificados”) e **Dispensar alerta** (`dismiss`: limpa só `needs_review`). O aviso de preços não verificados segue `prices_unverified`, inclusive em bares adicionados por usuários. Preços errados são corrigidos pelo editor normal no mapa.
+- **Ações** (`POST /api/admin/venues/[id]/resolve`, respeita `USER_EDITS_ENABLED`): **Preços conferidos** (`verify`: limpa `needs_review` e “Preços não verificados”) e **Dispensar alerta** (`dismiss`: limpa só `needs_review`). O corpo é `{ action, lastEditedAt }`, com o `lastEditedAt` que veio na fila: se o bar foi editado depois disso, nada muda e a resposta é **409**; a página avisa e recarrega a fila, para ninguém aprovar preços que não viu. O aviso de preços não verificados segue `prices_unverified`, inclusive em bares adicionados por usuários. Preços errados são corrigidos pelo editor normal no mapa.
 
 **Arquivos**: `src/app/admin/page.tsx`, `src/components/ModerationView.tsx`, `src/lib/handlers/admin.ts`, `src/app/api/admin/review-queue/route.ts`, `src/app/api/admin/venues/[id]/resolve/route.ts`, `src/lib/write-guards.ts` (`isAdmin`).
 
