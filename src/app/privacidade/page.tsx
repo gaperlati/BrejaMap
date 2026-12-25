@@ -86,9 +86,12 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong className="text-stone-100">Localização</strong>: se você permitir, o navegador informa
-              sua posição para centralizar o mapa e ordenar bares por distância. Isso acontece só no seu
-              aparelho: a posição não é enviada ao nosso servidor nem guardada. Para buscar bares,
-              enviamos apenas os limites da área visível do mapa.
+              sua posição para centralizar o mapa e ordenar bares por distância. Não guardamos essa posição
+              e nosso servidor não recebe o ponto exato: para buscar bares, enviamos só os limites da área
+              visível do mapa, arredondados para cerca de 1 km. O Google Maps recebe a área do mapa que você
+              vê. Ao cadastrar um bar, o ponto do pino (que é a sua posição, se você tocar em “Usar minha
+              localização”) é enviado ao OpenStreetMap para achar o endereço e, ao salvar, vira a
+              localização pública do bar.
             </li>
             <li>
               <strong className="text-stone-100">Armazenamento no navegador</strong>: a sessão de login
@@ -124,8 +127,9 @@ export default function PrivacyPage() {
               identificar você; também registramos de forma anônima quando o mapa falha ao carregar.
             </li>
             <li>
-              <strong className="text-stone-100">OpenStreetMap (Nominatim)</strong>: o texto digitado em
-              “Buscar endereço” é enviado diretamente do seu navegador ao serviço de busca do OpenStreetMap.
+              <strong className="text-stone-100">OpenStreetMap (Nominatim)</strong>: o texto digitado na
+              busca de endereço e, ao cadastrar um bar, o ponto do pino são enviados diretamente do seu
+              navegador ao serviço de busca do OpenStreetMap.
             </li>
             <li>
               <strong className="text-stone-100">Supabase</strong> (banco de dados e login) e{" "}
@@ -133,6 +137,7 @@ export default function PrivacyPage() {
               para o app funcionar. Como qualquer serviço web, eles podem registrar dados técnicos das
               requisições (como IP e navegador) em logs de segurança e operação próprios.
             </li>
+            <li>Esses serviços podem tratar dados fora do Brasil.</li>
           </ul>
         </Section>
 

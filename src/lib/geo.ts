@@ -26,6 +26,24 @@ export function expandBounds(
   };
 }
 
+/** Grid of the bounds sent to the server, in degrees (about 1 km). */
+const REQUEST_GRID_DEG = 0.01;
+
+/**
+ * Grows bounds outward to a ~1 km grid before they leave the browser. The map is centred on the
+ * user after geolocation, so the centre of the exact bounds would be their position.
+ */
+export function snapBoundsToGrid(bounds: Bounds): Bounds {
+  const snap = (deg: number, round: (n: number) => number) =>
+    Number((round(deg / REQUEST_GRID_DEG) * REQUEST_GRID_DEG).toFixed(2));
+  return {
+    south: snap(bounds.south, Math.floor),
+    west: snap(bounds.west, Math.floor),
+    north: snap(bounds.north, Math.ceil),
+    east: snap(bounds.east, Math.ceil),
+  };
+}
+
 const EARTH_RADIUS_KM = 6371;
 
 /** Great-circle distance in km (haversine). */

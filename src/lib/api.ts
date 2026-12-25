@@ -2,7 +2,7 @@
  * Client-side API: fetch venues in bounds from our backend (no Google Places on the client).
  */
 
-import type { Bounds } from "@/lib/geo";
+import { snapBoundsToGrid, type Bounds } from "@/lib/geo";
 import type { BeerPrice, Venue, VenueAttributesPatch } from "@/types";
 
 export type ApiError = Error & { status?: number };
@@ -79,9 +79,8 @@ export interface VenuesInBounds {
 }
 
 export async function fetchVenuesInBounds(bounds: Bounds): Promise<VenuesInBounds> {
-  const params = new URLSearchParams({
-    bounds: [bounds.south, bounds.west, bounds.north, bounds.east].join(","),
-  });
+  const { south, west, north, east } = snapBoundsToGrid(bounds);
+  const params = new URLSearchParams({ bounds: [south, west, north, east].join(",") });
   const res = await fetch(`/api/venues?${params}`);
   const body = await throwIfNotOk(res);
   return {
