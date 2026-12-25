@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 };
 
 /** Last time the text below changed (shown to visitors). */
-const UPDATED_AT = "31 de outubro de 2026";
+const UPDATED_AT = "25 de dezembro de 2026";
 
 /** Owner's contact for privacy requests (server-only env; read at build time). */
 const contactEmail = process.env.CONTACT_EMAIL?.trim() || null;
@@ -159,6 +159,10 @@ export default function PrivacyPage() {
             <li>
               Bares e preços: continuam públicos no mapa. Se sua conta for excluída, eles permanecem, mas
               deixam de estar ligados a você.
+            </li>
+            <li>
+              Versões anteriores de preços e dados dos bares: 180 dias, sem registro de quem editou, para
+              desfazer edições erradas.
             </li>
           </ul>
         </Section>

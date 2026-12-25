@@ -8,6 +8,7 @@
 
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   SKIP_REASON as skip,
   USER_A,
@@ -24,6 +25,10 @@ const CLIENT_CALLABLE_FUNCTIONS = new Set([]);
 
 // Every SQL function that the API calls must exist with service_role EXECUTE.
 const REQUIRED_RPCS = ["create_venue_with_prices", "update_venue_and_prices", "confirm_beer_price", "venue_rating_summaries"];
+
+// Reserved for the SQL Editor (the owner): no API role, not even service_role, may use them.
+const OWNER_ONLY_TABLES = new Set(["venue_history"]);
+const OWNER_ONLY_FUNCTIONS = new Set(["log_price_history", "log_venue_details_history", "restore_venue"]);
 
 const OLD_TS = "2020-01-01T00:00:00+00:00";
 
@@ -127,11 +132,12 @@ for (const defaults of ["current", "legacy"]) {
             assert.rejects(database.query(`select * from public.${relname} limit 1`), /permission denied/)
           );
         }
+        const ownerOnly = OWNER_ONLY_TABLES.has(relname);
         for (const privilege of ["SELECT", "INSERT", "UPDATE", "DELETE"]) {
           assert.equal(
             await hasPrivilege(database, "service_role", relname, privilege),
-            true,
-            `service_role has no ${privilege} on public.${relname}: the migration must grant it`
+            !ownerOnly,
+            `service_role ${ownerOnly ? "must not have" : "has no"} ${privilege} on public.${relname}: fix the grants in the migration`
           );
         }
       }
@@ -141,7 +147,7 @@ for (const defaults of ["current", "legacy"]) {
   });
 }
 
-test("public functions are service_role only (unless allow-listed)", { skip }, async () => {
+test("public functions are service_role only (unless listed above)", { skip }, async () => {
   const fns = await rows(
     `select p.oid::regprocedure::text as sig, p.proname, p.prosecdef, p.proconfig
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -159,7 +165,7 @@ test("public functions are service_role only (unless allow-listed)", { skip }, a
       assert.equal(anon, false, `anon can execute ${f.sig}`);
       assert.equal(authed, false, `authenticated can execute ${f.sig}`);
     }
-    assert.equal(service, true, `service_role cannot execute ${f.sig}`);
+    assert.equal(service, !OWNER_ONLY_FUNCTIONS.has(f.proname), `service_role EXECUTE on ${f.sig}`);
     if (f.prosecdef) {
       assert.ok(
         (f.proconfig ?? []).some((c) => c.startsWith("search_path=")),
@@ -475,15 +481,16 @@ test("update of a missing venue returns null and writes nothing", { skip }, asyn
   assert.equal(after, before);
 });
 
-test("upgrade from the previous migration backfills updated_at from created_at", { skip }, async () => {
-  const old = await openMigratedDb(migrationFiles.length - 1);
+test("upgrade from 004 to 005 backfills updated_at from created_at", { skip }, async () => {
+  const index = migrationFiles.findIndex((f) => f.startsWith("005_"));
+  const old = await openMigratedDb(index);
   try {
     await old.exec(`
       insert into public.venues (id, name, lat, lng, source) values ('10000000-0000-4000-8000-000000000001', 'Antigo', -22, -47, 'osm');
       insert into public.beer_prices (venue_id, type, label, price_brl, created_at)
         values ('10000000-0000-4000-8000-000000000001', 'chope', 'Chope', 10, '${OLD_TS}');
     `);
-    await old.exec(readMigration(migrationFiles.at(-1)));
+    await old.exec(readMigration(migrationFiles[index]));
     const [p] = (await old.query("select created_at, updated_at from public.beer_prices")).rows;
     assert.equal(new Date(p.updated_at).toISOString(), new Date(OLD_TS).toISOString());
     const [v] = (await old.query("select * from public.venues")).rows;
@@ -519,4 +526,163 @@ test("only a signed-in price correction clears needs_review; anonymous edits, sa
   await flag();
   await updateVenue(venueId, { p_replace_prices: true, p_prices: [LATA], p_edited_by: USER_A });
   assert.equal(await needsReview(), false, "removing a price is a correction too");
+});
+
+// --- 006: edit history and undo ------------------------------------------------------------------
+
+/** What a visitor sees of a venue, without ids and dates. */
+async function shown(venueId, database = db) {
+  const query = async (sql) => (await database.query(sql, [venueId])).rows;
+  return {
+    details: (
+      await query(
+        `select has_happy_hour, happy_hour_details, transmits_football, accepts_reservations, has_outdoor_area, opening_hours
+         from public.venues where id = $1`
+      )
+    )[0],
+    prices: await query(
+      "select type, label, price_brl::text as price, volume_ml from public.beer_prices where venue_id = $1 order by label, price_brl"
+    ),
+  };
+}
+
+/** Database clock, with a pause on both sides so that no edit shares the instant. */
+async function moment() {
+  await new Promise((r) => setTimeout(r, 5));
+  const [{ t }] = await rows("select clock_timestamp()::text as t");
+  await new Promise((r) => setTimeout(r, 5));
+  return t;
+}
+
+const restore = async (venueId, at) =>
+  (await rows("select public.restore_venue($1::uuid, $2::timestamptz) as r", [venueId, at]))[0].r;
+
+test("restore_venue puts prices, happy hour, attributes and hours back to any moment, and can itself be undone", { skip }, async () => {
+  const other = (await createVenue([CHOPE])).venue.id;
+  const id = (await createVenue([CHOPE, LATA])).venue.id;
+  await rows("update public.beer_prices set updated_at = $2 where venue_id = $1", [id, OLD_TS]);
+  await updateVenue(id, {
+    p_update_happy_hour: true,
+    p_has_happy_hour: true,
+    p_happy_hour_details: "17h às 19h",
+    p_attributes: JSON.stringify({ transmits_football: true, opening_hours: { fri: [{ open: "18:00", close: "02:00" }] } }),
+  });
+  const good = await shown(id);
+  const t1 = await moment();
+
+  await updateVenue(id, {
+    p_update_happy_hour: true,
+    p_has_happy_hour: false,
+    p_replace_prices: true,
+    p_prices: [{ ...CHOPE, price_brl: 1 }, LATA],
+    p_attributes: JSON.stringify({ transmits_football: false, has_outdoor_area: true, opening_hours: null }),
+  });
+  const second = await shown(id);
+  const t2 = await moment();
+  await updateVenue(id, { p_replace_prices: true, p_prices: [{ type: "outro", label: "x", price_brl: 499, volume_ml: null }] });
+  const third = await shown(id);
+  const t3 = await moment();
+  const otherBefore = await shown(other);
+
+  const payload = await restore(id, t1);
+  assert.deepEqual(await shown(id), good);
+  assert.equal(payload.beer_prices.length, 2, "returns the restored venue");
+  for (const p of await pricesOf(id)) {
+    assert.equal(new Date(p.updated_at).toISOString(), new Date(OLD_TS).toISOString(), "a restored price keeps its date");
+  }
+  const t4 = await moment();
+
+  await restore(id, t3);
+  assert.deepEqual(await shown(id), third, "undoes the restore");
+  await moment();
+  await restore(id, t2);
+  assert.deepEqual(await shown(id), second, "a moment between two edits");
+  await moment();
+  await restore(id, t4);
+  assert.deepEqual(await shown(id), good, "a moment after a restore");
+  assert.deepEqual(await shown(other), otherBefore, "other venues are untouched");
+
+  // The app keeps working on a restored venue.
+  const [price] = await pricesOf(id);
+  assert.ok(await confirmPrice(id, price.id));
+  await updateVenue(id, { p_replace_prices: true, p_prices: [CHOPE] });
+  assert.equal((await shown(id)).prices.length, 1);
+});
+
+test("restore_venue refuses moments it has no history for and unknown venues", { skip }, async () => {
+  const id = (await createVenue([CHOPE])).venue.id;
+  const before = await shown(id);
+  await assert.rejects(restore(id, "2020-01-01"), /180 days/);
+  await assert.rejects(restore(id, null), /180 days/);
+  assert.deepEqual(await shown(id), before);
+  assert.equal(await restore("00000000-0000-4000-8000-0000000000ee", await moment()), null);
+});
+
+test("the query in docs/deploy.md undoes anonymous edits only, on venues that already existed", { skip }, async () => {
+  const doc = readFileSync(new URL("../../docs/deploy.md", import.meta.url), "utf8");
+  const sql = doc.match(/select v\.name, public\.restore_venue\(v\.id, [\s\S]*?;/)?.[0];
+  assert.ok(sql, "query not found in docs/deploy.md");
+
+  const edited = (await createVenue([CHOPE])).venue.id;
+  const corrected = (await createVenue([CHOPE])).venue.id;
+  const since = await moment();
+  const added = (await createVenue([CHOPE])).venue.id;
+  const wrong = { p_replace_prices: true, p_prices: [{ ...CHOPE, price_brl: 1 }] };
+  await updateVenue(edited, wrong);
+  await updateVenue(added, wrong);
+  await updateVenue(corrected, { ...wrong, p_edited_by: USER_A });
+
+  await db.exec(sql.replaceAll(/timestamptz '[^']+'/g, `timestamptz '${since}'`));
+  assert.equal((await pricesOf(edited))[0].price, "12.50");
+  assert.equal((await pricesOf(corrected))[0].price, "1.00", "a signed-in edit stays");
+  assert.equal((await pricesOf(added))[0].price, "1.00", "a venue added later has nothing to go back to");
+});
+
+test("history: no author ids, survives a deleted venue, forgets versions after 180 days", { skip }, async () => {
+  const id = (await createVenue([CHOPE])).venue.id;
+  await updateVenue(id, { p_update_happy_hour: true, p_has_happy_hour: true, p_edited_by: USER_A });
+  await updateVenue(id, { p_replace_prices: true, p_prices: [LATA], p_edited_by: USER_A });
+  const history = () => rows("select kind, old_row from public.venue_history where venue_id = $1 order by id", [id]);
+  assert.deepEqual((await history()).map((h) => h.kind), ["details", "price"]);
+  assert.ok(!JSON.stringify(await history()).includes(USER_A));
+
+  // Neither a confirmation nor re-sending the same data is a new version.
+  await confirmPrice(id, (await pricesOf(id))[0].id);
+  await updateVenue(id, { p_update_happy_hour: true, p_has_happy_hour: true, p_replace_prices: true, p_prices: [LATA] });
+  assert.equal((await history()).length, 2);
+
+  await rows("delete from public.venues where id = $1", [id]);
+  assert.equal((await history()).length, 3, "the last prices of a deleted venue are kept");
+
+  await rows("update public.venue_history set changed_at = now() - interval '181 days' where venue_id = $1", [id]);
+  const next = (await createVenue([CHOPE])).venue.id;
+  await updateVenue(next, { p_replace_prices: true, p_prices: [LATA] });
+  assert.equal((await history()).length, 0);
+});
+
+test("upgrade from 005 to 006 keeps every row and records edits from then on", { skip }, async () => {
+  const index = migrationFiles.findIndex((f) => f.startsWith("006_"));
+  const old = await openMigratedDb(index, "legacy");
+  try {
+    const id = "10000000-0000-4000-8000-000000000001";
+    await old.exec(`
+      insert into public.venues (id, name, lat, lng, source) values ('${id}', 'Antigo', -22, -47, 'osm');
+      insert into public.beer_prices (venue_id, type, label, price_brl) values ('${id}', 'chope', 'Chope', 10);
+    `);
+    const everything = () =>
+      old.query("select to_jsonb(v) as v, to_jsonb(p) as p from public.venues v join public.beer_prices p on p.venue_id = v.id");
+    const before = (await everything()).rows;
+    await old.exec(readMigration(migrationFiles[index]));
+    assert.deepEqual((await everything()).rows, before);
+    await asRoleIn(old, "service_role", null, () =>
+      old.query("select public.update_venue_and_prices(p_venue_id => $1::uuid, p_replace_prices => true, p_prices => $2::jsonb)", [
+        id,
+        JSON.stringify([LATA]),
+      ])
+    );
+    const [h] = (await old.query("select kind, old_row ->> 'label' as label from public.venue_history")).rows;
+    assert.deepEqual(h, { kind: "price", label: "Chope" });
+  } finally {
+    await old.close();
+  }
 });

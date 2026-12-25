@@ -34,6 +34,7 @@ Rode, em ordem, os SQLs de `supabase/migrations/` no SQL Editor do Supabase:
 3. `003_atomic_venue_writes.sql`: funções `update_venue_and_prices` e `create_venue_with_prices`, que gravam bar e preços numa única transação.
 4. `004_auth_rate_limits_and_moderation.sql`: autoria, rate limit, sinalização de preços e RLS em todas as tabelas.
 5. `005_price_freshness_and_venue_tags.sql`: data de atualização por preço, “Ainda é esse preço?”, futebol/reserva/área externa/horário, favoritos e avaliações.
+6. `006_edit_history_and_rate_limit_rows.sql`: histórico de 180 dias das edições, com `restore_venue` para desfazer.
 
 Sem 003 e 004, adicionar bar, editar preços e sinalizar retornam 500; sem 005, editar/criar bar e as rotas novas retornam 500, mas o mapa continua carregando. Todos podem ser rodados mais de uma vez, sempre nessa ordem. Em produção, aplique a migração **antes** de publicar o código que depende dela (ver [deploy.md](./deploy.md)).
 

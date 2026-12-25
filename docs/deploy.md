@@ -11,7 +11,7 @@ Produção: https://brejamap.vercel.app (Vercel, projeto ligado ao GitHub; todo 
    2. Se o PR traz migração nova em `supabase/migrations/`, rode-a no **SQL Editor** do Supabase (ou `supabase db push`) **antes** do merge. Toda migração pode ser rodada de novo, mas refazer uma antiga exige rodar também as seguintes, em ordem: a 004 sozinha depois da 005 recria a versão antiga de `update_venue_and_prices` ao lado da nova, e toda edição passa a responder 500 até a 005 rodar outra vez.
    3. Faça o merge; a Vercel publica.
    4. Faça a verificação pós-deploy (seção 3).
-2. **Banco novo do zero**: rode `001` a `005` em ordem e importe os bares do OSM (`npm run import:osm`, ver [osm-import.md](./osm-import.md)). Não há mais seed de bares de exemplo.
+2. **Banco novo do zero**: rode `001` a `006` em ordem e importe os bares do OSM (`npm run import:osm`, ver [osm-import.md](./osm-import.md)). Não há mais seed de bares de exemplo.
 3. **Variáveis** (Vercel → Settings → Environment Variables; lista comentada em `.env.example`): obrigatórias `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `USER_EDITS_ENABLED=true`. Opcionais: `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `CONTACT_EMAIL`, `RATE_LIMIT_SALT`, `ADMIN_EMAILS`, `AI_GATEWAY_API_KEY`, `MENU_PHOTO_MODEL`, `MENU_PHOTO_DAILY_LIMIT`. Mudou variável → faça redeploy.
 4. **Desligar escritas em emergência**: `USER_EDITS_ENABLED=false` + redeploy (o mapa continua no ar, só leitura).
 
@@ -42,6 +42,24 @@ Produção: https://brejamap.vercel.app (Vercel, projeto ligado ao GitHub; todo 
 - **Uso do Supabase**: Supabase → Reports / Usage (banco, egress, Auth). Vale configurar alertas de uso no plano da conta (pendente, dono).
 - **Custo da IA**: Vercel → AI Gateway → uso por modelo. O teto do app é `MENU_PHOTO_DAILY_LIMIT` (padrão 200 leituras/dia no site todo; `0` desliga).
 - **Moderação**: `/admin` (com `ADMIN_EMAILS`) ou `select id, name, last_edited_at from venues where needs_review order by last_edited_at desc nulls last;`.
+
+### Desfazer edições
+
+Desde a migração 006, a versão anterior de preços, happy hour, atributos e horário fica guardada por 180 dias em `venue_history`. No **SQL Editor** do Supabase, troque a data (horário de Brasília = `-03`) e rode:
+
+```sql
+-- Um bar, como estava naquele momento (o id aparece na tabela venues):
+select public.restore_venue('<id do bar>', timestamptz '2026-12-25 03:00-03');
+
+-- Todos os bares cuja última edição foi anônima e depois daquele momento:
+select v.name, public.restore_venue(v.id, timestamptz '2026-12-25 03:00-03')
+from public.venues v
+where v.last_edited_at > timestamptz '2026-12-25 03:00-03'
+  and v.last_edited_by is null
+  and v.created_at <= timestamptz '2026-12-25 03:00-03';
+```
+
+A segunda consulta desfaz também as edições anônimas corretas do período. Uma restauração também fica no histórico: para desfazê-la, restaure para um momento logo antes dela. O que mudou antes de a 006 rodar não pode ser recuperado.
 
 ---
 
