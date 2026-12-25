@@ -27,6 +27,7 @@ import {
 import { formatBRL } from "./format";
 import { priceLabelFontSize } from "./map-markers";
 import { buildCreateVenueArgs, buildUpdateVenueArgs } from "./venue-writes";
+import { cleanString } from "./clean-string";
 import { parseBeerPrices, sanitizeBeerPrices } from "./price-validation";
 import {
   adminEmails,
@@ -186,6 +187,28 @@ test("parseBeerPrices refuses the whole list when any price is invalid (a droppe
   }
   assert.equal(parseBeerPrices(Array(21).fill(ok)), null, "the 21st price would be cut");
   for (const empty of [[], undefined, "x"]) assert.equal(parseBeerPrices(empty), null);
+});
+
+test("sanitizeBeerPrices validates the rounded price, from R$ 1 to R$ 500", () => {
+  const price = (priceBRL: unknown) => sanitizeBeerPrices([{ type: "chope", label: "X", priceBRL }])[0]?.priceBRL;
+  for (const bad of [0.004, 0.01, 0.99, 500.01, NaN, Infinity, "abc", null]) assert.equal(price(bad), undefined, String(bad));
+  assert.equal(price(1), 1);
+  assert.equal(price(0.995), 1);
+  assert.equal(price(9.999), 10);
+  assert.equal(price(500), 500);
+});
+
+test("cleanString drops control and invisible characters and never cuts an emoji in half", () => {
+  assert.equal(cleanString("  Bar do \t Zé\n🍺 & Cia ", 80), "Bar do Zé 🍺 & Cia");
+  assert.equal(cleanString("\u200b\u200b\u2060", 80), "");
+  assert.equal(cleanString("a\u202Eb\u0000c", 80), "abc");
+  assert.equal(cleanString("ab🍺", 3), "ab");
+  for (const notText of [undefined, null, 5, {}]) assert.equal(cleanString(notText, 80), "");
+});
+
+test("a price label with only invisible characters is refused", () => {
+  assert.equal(parseBeerPrices([{ type: "chope", label: "\u200b", priceBRL: 9 }]), null);
+  assert.equal(parseBeerPrices([{ type: "chope", label: "x".repeat(60), priceBRL: 9 }])?.length, 1);
 });
 
 test("sanitizeBeerPrices requires integer volumes (the column is integer)", () => {

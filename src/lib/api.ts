@@ -22,7 +22,7 @@ export function saveErrorMessage(e: unknown): string {
       return "Por enquanto só aceitamos bares no estado de São Paulo.";
     }
     if (err.message?.includes("beer prices")) {
-      return "Confira os preços: cada um até R$ 500, com volume de até 5000 ml.";
+      return "Confira os preços: cada um entre R$ 1 e R$ 500, com volume de até 5000 ml.";
     }
     return "Não foi possível salvar: verifique os dados e tente novamente.";
   }

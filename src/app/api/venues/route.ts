@@ -152,7 +152,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const name = cleanString(body.name, MAX_NAME_LEN + 1);
   const lat = body.lat;
   const lng = body.lng;
 

@@ -9,6 +9,7 @@ import { consumeRateLimits, type RateLimitCheck } from "@/lib/write-guards";
 export { type VenueRow, type BeerPriceRow, rowToVenue } from "@/lib/venue-rows";
 
 export { parseBeerPrices } from "@/lib/price-validation";
+export { cleanString } from "@/lib/clean-string";
 
 export const MAX_HAPPY_HOUR_DETAILS_LEN = 160;
 export const MAX_NAME_LEN = 80;
@@ -28,11 +29,6 @@ export { isUuid } from "@/lib/ids";
 
 /** Shared with the client so "Adicionar bar" can warn before the server rejects the point. */
 export { isInsideSpState } from "@/lib/geo";
-
-/** Trimmed string, or "" when the value is missing / not a string. Truncated to maxLen. */
-export function cleanString(value: unknown, maxLen: number): string {
-  return typeof value === "string" ? value.trim().slice(0, maxLen) : "";
-}
 
 /**
  * Master kill switch: in production every write (create, edit, report) answers 403 unless

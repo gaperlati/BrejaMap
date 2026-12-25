@@ -2,7 +2,7 @@
 
 import type { BeerType } from "@/types";
 import { MenuPhotoImport } from "@/components/MenuPhotoImport";
-import { MAX_BEER_PRICES } from "@/lib/price-validation";
+import { MAX_BEER_PRICES, MIN_PRICE_BRL } from "@/lib/price-validation";
 import { emptyPriceRow, mergeImportedPrices, type PriceRow } from "@/lib/price-rows";
 import { BEER_TYPE_LABELS } from "@/lib/venue-state";
 
@@ -63,7 +63,7 @@ export function PriceRowsEditor({ rows, onChange, disabled }: PriceRowsEditorPro
               <input
                 type="number"
                 inputMode="decimal"
-                min={0}
+                min={MIN_PRICE_BRL}
                 step={0.01}
                 value={row.priceBRL || ""}
                 onChange={(e) => {

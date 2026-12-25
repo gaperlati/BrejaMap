@@ -292,7 +292,7 @@ test("saveErrorMessage maps 401 and 429 to friendly pt-BR messages", () => {
   );
   assert.match(saveErrorMessage(apiError(403, "User edits are disabled in production")), /temporariamente desativado/);
   assert.equal(saveErrorMessage(apiError(404, "Venue not found")), "Este bar não existe mais.");
-  assert.match(saveErrorMessage(apiError(400, "Invalid beer prices")), /R\$ 500.*5000 ml/);
+  assert.match(saveErrorMessage(apiError(400, "Invalid beer prices")), /R\$ 1 e R\$ 500.*5000 ml/);
   assert.equal(
     saveErrorMessage(apiError(500, "Failed to check rate limit")),
     "Erro ao salvar. Verifique sua conexão e tente novamente."
