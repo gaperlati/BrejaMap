@@ -12,7 +12,17 @@ export const MAX_PRICE_LABEL_LEN = 60;
 export const MAX_PRICE_BRL = 500;
 export const MAX_VOLUME_ML = 5000;
 
-/** Keeps only well-formed prices; returns [] when nothing valid was sent. */
+/**
+ * Prices submitted by a form, or null when the list is empty, too long or has any invalid price.
+ * Saving replaces the venue's whole price list, so silently skipping a bad row would delete it.
+ */
+export function parseBeerPrices(input: unknown): BeerPrice[] | null {
+  if (!Array.isArray(input)) return null;
+  const prices = sanitizeBeerPrices(input);
+  return prices.length > 0 && prices.length === input.length ? prices : null;
+}
+
+/** Keeps only well-formed prices (menu-photo output); returns [] when nothing valid was sent. */
 export function sanitizeBeerPrices(input: unknown): BeerPrice[] {
   if (!Array.isArray(input)) return [];
   return input.slice(0, MAX_BEER_PRICES).flatMap((p): BeerPrice[] => {

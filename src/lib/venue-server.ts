@@ -8,7 +8,7 @@ import { consumeRateLimits, type RateLimitCheck } from "@/lib/write-guards";
 
 export { type VenueRow, type BeerPriceRow, rowToVenue } from "@/lib/venue-rows";
 
-export { sanitizeBeerPrices, MAX_BEER_PRICES } from "@/lib/price-validation";
+export { parseBeerPrices } from "@/lib/price-validation";
 
 export const MAX_HAPPY_HOUR_DETAILS_LEN = 160;
 export const MAX_NAME_LEN = 80;

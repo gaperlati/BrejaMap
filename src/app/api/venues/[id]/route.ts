@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase-server";
 import {
-  sanitizeBeerPrices,
+  parseBeerPrices,
   cleanString,
   isUuid,
   writesBlockedResponse,
@@ -68,13 +68,8 @@ export async function PATCH(
   }
 
   const wantsPriceUpdate = Array.isArray(body.beerPrices) && body.beerPrices.length > 0;
-  const beerPrices = wantsPriceUpdate ? sanitizeBeerPrices(body.beerPrices) : [];
-  if (wantsPriceUpdate && beerPrices.length === 0) {
-    return NextResponse.json(
-      { error: "At least one valid beer price is required" },
-      { status: 400 }
-    );
-  }
+  const beerPrices = wantsPriceUpdate ? parseBeerPrices(body.beerPrices) : [];
+  if (!beerPrices) return NextResponse.json({ error: "Invalid beer prices" }, { status: 400 });
 
   const limited = await rateLimitedResponse(
     supabase,

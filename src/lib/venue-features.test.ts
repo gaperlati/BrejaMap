@@ -27,7 +27,7 @@ import {
 import { formatBRL } from "./format";
 import { priceLabelFontSize } from "./map-markers";
 import { buildCreateVenueArgs, buildUpdateVenueArgs } from "./venue-writes";
-import { sanitizeBeerPrices } from "./price-validation";
+import { parseBeerPrices, sanitizeBeerPrices } from "./price-validation";
 import {
   adminEmails,
   confirmRateLimitChecks,
@@ -177,6 +177,16 @@ test("write args always carry p_attributes with only the changed columns", () =>
 });
 
 // --- Prices: validation, editor rows, freshness ---------------------------------------------------
+
+test("parseBeerPrices refuses the whole list when any price is invalid (a dropped one would be deleted)", () => {
+  const ok = { type: "chope", label: "Brahma", priceBRL: 10 };
+  assert.deepEqual(parseBeerPrices([ok, { ...ok, volumeMl: 300 }]), [ok, { ...ok, volumeMl: 300 }]);
+  for (const bad of [{ ...ok, volumeMl: 6000 }, { ...ok, priceBRL: 1250 }, { ...ok, priceBRL: 0 }, { ...ok, label: "x".repeat(61) }, null]) {
+    assert.equal(parseBeerPrices([ok, bad]), null, JSON.stringify(bad));
+  }
+  assert.equal(parseBeerPrices(Array(21).fill(ok)), null, "the 21st price would be cut");
+  for (const empty of [[], undefined, "x"]) assert.equal(parseBeerPrices(empty), null);
+});
 
 test("sanitizeBeerPrices requires integer volumes (the column is integer)", () => {
   assert.deepEqual(sanitizeBeerPrices([{ type: "chope", label: "X", priceBRL: 9, volumeMl: 300.5 }]), []);

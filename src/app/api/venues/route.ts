@@ -5,7 +5,7 @@ import {
   type VenueRow,
   type BeerPriceRow,
   rowToVenue,
-  sanitizeBeerPrices,
+  parseBeerPrices,
   cleanString,
   isInsideSpState,
   writesBlockedResponse,
@@ -179,13 +179,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: `Invalid ${attributes.field}` }, { status: 400 });
   }
 
-  const beerPrices = sanitizeBeerPrices(body.beerPrices);
-  if (beerPrices.length === 0) {
-    return NextResponse.json(
-      { error: "At least one valid beer price is required" },
-      { status: 400 }
-    );
-  }
+  const beerPrices = parseBeerPrices(body.beerPrices);
+  if (!beerPrices) return NextResponse.json({ error: "Invalid beer prices" }, { status: 400 });
 
   const hasHappyHour = body.hasHappyHour === true;
   const happyHourDetails = cleanString(body.happyHourDetails, MAX_HAPPY_HOUR_DETAILS_LEN);
