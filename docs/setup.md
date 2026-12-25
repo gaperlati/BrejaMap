@@ -54,7 +54,7 @@ Sem essas variáveis, o card de login não aparece e criar bar responde 401 semp
 
 ### Escrita em produção
 
-Adicionar bar, editar preços e sinalizar preços ficam **bloqueados em produção** (403) até `USER_EDITS_ENABLED=true`. É o interruptor geral: voltar para `false` desliga todas as escritas na hora. Antes de ligar, aplique as migrações 003 a 005. Em `npm run dev` a escrita sempre funciona (mas criar bar continua exigindo login quando o backend está configurado).
+Adicionar bar, editar preços e sinalizar preços ficam **bloqueados em produção** (403) até `USER_EDITS_ENABLED=true`. É o interruptor geral: voltar para `false` desliga todas as escritas, mas na Vercel só depois de um novo deploy; para parar na hora, use o SQL de [deploy.md](./deploy.md#desligar-escritas). Antes de ligar, aplique as migrações 003 a 006. Em `npm run dev` a escrita sempre funciona (mas criar bar continua exigindo login quando o backend está configurado).
 
 ### Anti-abuso
 

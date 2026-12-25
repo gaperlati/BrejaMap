@@ -717,3 +717,24 @@ test("rate limits: a refused request adds no counters and leaves the other limit
   await db.exec("update public.write_rate_limits set reset_at = now() - interval '1 second'");
   assert.equal((await hit("a", 1)).allowed, true, "the window restarts");
 });
+
+test("the SQL in docs/deploy.md stops every write that is rate-limited, and turns it back on", { skip }, async () => {
+  const doc = readFileSync(new URL("../../docs/deploy.md", import.meta.url), "utf8");
+  const statement = (verb) => {
+    const found = doc.match(new RegExp(`^${verb} execute on function public\\.consume_write_rate_limits.*;`, "m"));
+    assert.ok(found, `${verb} statement not found in docs/deploy.md`);
+    return found[0];
+  };
+  const consume = () =>
+    asRole("service_role", null, () =>
+      rows(`select public.consume_write_rate_limits('[{"bucket":"t","key_hash":"k","max_hits":9,"window_seconds":60}]'::jsonb) as r`)
+    );
+  await db.exec(statement("revoke"));
+  try {
+    await assert.rejects(consume(), /permission denied/);
+    await asRole("service_role", null, () => rows("select count(*) from public.venues"));
+  } finally {
+    await db.exec(statement("grant"));
+  }
+  assert.equal((await consume())[0].r.allowed, true);
+});

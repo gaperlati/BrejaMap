@@ -32,7 +32,8 @@ export { isInsideSpState } from "@/lib/geo";
 
 /**
  * Master kill switch: in production every write (create, edit, report) answers 403 unless
- * `USER_EDITS_ENABLED=true`. Unset it to turn all writes off instantly.
+ * `USER_EDITS_ENABLED=true`. On Vercel, unsetting it only takes effect after a redeploy; the SQL in
+ * docs/deploy.md ("Desligar escritas") stops writes at once.
  * Returns a 403 response when blocked, or null when writes are allowed.
  */
 export function writesBlockedResponse(): NextResponse | null {

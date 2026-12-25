@@ -13,7 +13,7 @@ Produção: https://brejamap.vercel.app (Vercel, projeto ligado ao GitHub; todo 
    4. Faça a verificação pós-deploy (seção 3).
 2. **Banco novo do zero**: rode `001` a `006` em ordem e importe os bares do OSM (`npm run import:osm`, ver [osm-import.md](./osm-import.md)). Não há mais seed de bares de exemplo.
 3. **Variáveis** (Vercel → Settings → Environment Variables; lista comentada em `.env.example`): obrigatórias `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `USER_EDITS_ENABLED=true`. Opcionais: `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `CONTACT_EMAIL`, `RATE_LIMIT_SALT`, `ADMIN_EMAILS`, `AI_GATEWAY_API_KEY`, `MENU_PHOTO_MODEL`, `MENU_PHOTO_DAILY_LIMIT`. Mudou variável → faça redeploy.
-4. **Desligar escritas em emergência**: `USER_EDITS_ENABLED=false` + redeploy (o mapa continua no ar, só leitura).
+4. **Emergência**: para parar as edições, ver [Desligar escritas](#desligar-escritas); para voltar atrás, [Desfazer edições](#desfazer-edições).
 
 ### Pendências do rollout desta versão (migração 005)
 
@@ -42,6 +42,22 @@ Produção: https://brejamap.vercel.app (Vercel, projeto ligado ao GitHub; todo 
 - **Uso do Supabase**: Supabase → Reports / Usage (banco, egress, Auth). Vale configurar alertas de uso no plano da conta (pendente, dono).
 - **Custo da IA**: Vercel → AI Gateway → uso por modelo. O teto do app é `MENU_PHOTO_DAILY_LIMIT` (padrão 200 leituras/dia no site todo; `0` desliga).
 - **Moderação**: `/admin` (com `ADMIN_EMAILS`) ou `select id, name, last_edited_at from venues where needs_review order by last_edited_at desc nulls last;`.
+
+### Desligar escritas
+
+O mapa continua no ar, só leitura. Na hora, pelo **SQL Editor** do Supabase:
+
+```sql
+revoke execute on function public.consume_write_rate_limits(jsonb) from service_role;
+```
+
+Sem essa função a API recusa com erro toda escrita de usuários; só o `/admin` continua funcionando. Para voltar (rodar de novo a 004 ou a 006 também religa):
+
+```sql
+grant execute on function public.consume_write_rate_limits(jsonb) to service_role;
+```
+
+Para deixar desligado com a mensagem certa no app (“temporariamente desativado”), defina também `USER_EDITS_ENABLED=false` na Vercel e faça redeploy: uma variável alterada só vale para deploys novos.
 
 ### Desfazer edições
 
