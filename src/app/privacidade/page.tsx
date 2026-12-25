@@ -150,6 +150,10 @@ export default function PrivacyPage() {
           </p>
         </Section>
 
+        <Section title="Idade">
+          <p>O BrejaMap é para maiores de 18 anos. Mostramos preços, mas não vendemos bebidas.</p>
+        </Section>
+
         <Section title="Por quanto tempo guardamos">
           <ul className="list-disc space-y-2 pl-5">
             <li>Conta de login: enquanto ela existir, até você pedir a exclusão.</li>
