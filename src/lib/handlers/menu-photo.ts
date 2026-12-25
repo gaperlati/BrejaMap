@@ -30,6 +30,7 @@ export async function readMenuPhoto(deps: HandlerDeps, request: Request): Promis
   if (!apiKey || !deps.db || dailyLimit === 0) return json({ error: "Menu photo reading is not configured" }, 503);
 
   const user = await requestUser(deps.db, request);
+  if (user instanceof Response) return user;
   if (!user) return authRequired();
 
   const declaredType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";

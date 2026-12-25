@@ -39,7 +39,7 @@ function fakeDb(options: {
     auth: {
       async getUser(token: string) {
         const user = options.users?.[token] ?? null;
-        return { data: { user }, error: user ? null : { message: "invalid" } };
+        return { data: { user }, error: user ? null : { message: "invalid", status: 401 } };
       },
     },
     async rpc(fn: string, args: Record<string, unknown>) {
@@ -92,6 +92,21 @@ test("favorites need a valid token (401) and a configured backend (503)", async 
   assert.equal((await setFavorite(deps(db), req("PUT", { token: "forged" }), VENUE, true)).status, 401);
   assert.equal((await listFavorites(deps(null), req("GET", { token: "alice-token" }))).status, 503);
   assert.equal(ops.length, 0, "no table access without a verified user");
+});
+
+test("login down: 503, not \"log in\" or \"restricted\"", async () => {
+  const { db, ops } = fakeDb();
+  db.auth.getUser = (async () => ({ data: { user: null }, error: { message: "x", status: 503 } })) as never;
+  const env = { ADMIN_EMAILS: ALICE.email, AI_GATEWAY_API_KEY: "k" };
+  const answers = [
+    await listFavorites(deps(db), req("GET", { token: "t" })),
+    await setRating(deps(db), req("PUT", { token: "t", body: { score: 4 } }), VENUE, false),
+    await getReviewQueue(deps(db, env), req("GET", { token: "t" })),
+    await resolveReview(deps(db, env), req("POST", { token: "t", body: { action: "verify", lastEditedAt: null } }), VENUE),
+    await readMenuPhoto(deps(db, env), req("POST", { token: "t" })),
+  ];
+  assert.deepEqual(answers.map((r) => r.status), [503, 503, 503, 503, 503]);
+  assert.equal(ops.length, 0);
 });
 
 test("favorites are always scoped to the token's user", async () => {

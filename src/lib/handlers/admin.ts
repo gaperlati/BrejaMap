@@ -13,7 +13,9 @@ export const MAX_REVIEW_QUEUE = 100;
 /** GET /api/admin/review-queue - Venues flagged for review, most recently edited first. */
 export async function getReviewQueue(deps: HandlerDeps, request: Request): Promise<Response> {
   if (!deps.db) return notConfigured();
-  if (!isAdmin(await requestUser(deps.db, request), deps.env)) return forbidden();
+  const user = await requestUser(deps.db, request);
+  if (user instanceof Response) return user;
+  if (!isAdmin(user, deps.env)) return forbidden();
 
   const { data, error } = await deps.db
     .from("venues")
@@ -49,7 +51,9 @@ export async function resolveReview(deps: HandlerDeps, request: Request, venueId
   const blocked = writesBlocked(deps.env);
   if (blocked) return blocked;
   if (!deps.db) return notConfigured();
-  if (!isAdmin(await requestUser(deps.db, request), deps.env)) return forbidden();
+  const user = await requestUser(deps.db, request);
+  if (user instanceof Response) return user;
+  if (!isAdmin(user, deps.env)) return forbidden();
   if (!isUuid(venueId)) return json({ error: "Invalid venue id" }, 400);
 
   const body = await readJsonObject(request);

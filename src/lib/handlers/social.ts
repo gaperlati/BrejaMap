@@ -31,6 +31,7 @@ async function guard(
   if (venueId !== undefined && !isUuid(venueId)) return json({ error: "Invalid venue id" }, 400);
   if (!deps.db) return notConfigured();
   const user = await requestUser(deps.db, request);
+  if (user instanceof Response) return user;
   if (!user) return authRequired();
   return { db: deps.db, user };
 }

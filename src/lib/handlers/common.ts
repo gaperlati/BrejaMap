@@ -6,7 +6,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RpcClient } from "../venue-writes";
-import { authenticateRequest, consumeRateLimits, type AuthUser, type RateLimitCheck } from "../write-guards";
+import { checkAuth, consumeRateLimits, type AuthUser, type RateLimitCheck } from "../write-guards";
 
 export type Env = Record<string, string | undefined>;
 
@@ -52,9 +52,10 @@ export async function rateLimited(client: RpcClient, checks: RateLimitCheck[]): 
   return json({ error: "Failed to check rate limit" }, 500);
 }
 
-/** Verified user from the Bearer token, or null. */
-export function requestUser(db: SupabaseClient, request: Request): Promise<AuthUser | null> {
-  return authenticateRequest(db, request.headers.get("authorization"));
+/** Verified user from the Bearer token, null without a valid one, or a 503 when login can't be checked. */
+export async function requestUser(db: SupabaseClient, request: Request): Promise<AuthUser | null | Response> {
+  const { user, unavailable } = await checkAuth(db, request.headers.get("authorization"));
+  return unavailable ? json({ error: "Failed to check login" }, 503) : user;
 }
 
 /** JSON object body, or null when the body is not a JSON object. */
