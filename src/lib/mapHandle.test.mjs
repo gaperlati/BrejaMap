@@ -1,5 +1,5 @@
 // Regression tests for the "Buscar bares" map handle.
-// Run: node --test src/lib/mapHandle.test.mjs (Node >= 22.18 / 23.6, which strips TS types).
+// Run with `npm run test:scripts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { attachMapHandle, createMapHandle, readMapViewport } from "./mapHandle.ts";
