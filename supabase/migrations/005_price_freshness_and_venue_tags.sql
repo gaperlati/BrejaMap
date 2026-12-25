@@ -19,6 +19,7 @@
 -- 4. confirm_beer_price(): "Ainda é esse preço? Sim" bumps one price's updated_at.
 -- 5. favorites and ratings tables (RLS on, no policies: only the API's service role reaches them)
 --    and venue_rating_summaries() for the map.
+-- 6. Explicit table grants for the service role (no longer automatic in Supabase).
 
 -- 1. Price freshness ----------------------------------------------------------------------------
 
@@ -364,6 +365,17 @@ alter table public.favorites enable row level security;
 alter table public.ratings enable row level security;
 revoke all on table public.favorites from anon, authenticated;
 revoke all on table public.ratings from anon, authenticated;
+
+-- The API's role needs explicit grants: since 2026-10-30 Supabase no longer gives new tables any
+-- privilege by default (https://github.com/orgs/supabase/discussions/45329). The tables from 001
+-- and 004 already have them in databases created before that; a new project would not.
+grant select, insert, update, delete on table
+  public.venues,
+  public.beer_prices,
+  public.write_rate_limits,
+  public.favorites,
+  public.ratings
+to service_role;
 
 -- Only the server (service role) may call these functions.
 revoke all on function public.apply_venue_attributes(uuid, jsonb) from public, anon, authenticated;

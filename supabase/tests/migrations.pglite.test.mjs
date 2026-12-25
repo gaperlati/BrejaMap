@@ -1,11 +1,9 @@
 // Applies every supabase/migrations/*.sql file, in order, to a disposable in-memory Postgres
 // (PGlite, no server) with a minimal Supabase bootstrap (anon / authenticated / service_role
-// roles, auth.users, auth.uid() and Supabase's default grants), then checks the database
+// roles, auth.users, auth.uid() and Supabase's default privileges), then checks the database
 // invariants the API relies on: RLS and grants, RPC permissions, atomic writes and price
 // freshness. It never connects to a real database.
 //
-// PGlite is not a project dependency. Install it anywhere outside the repo and point to it:
-//   npm install --prefix <dir> @electric-sql/pglite
 //   npm run test:db
 
 import { test, before } from "node:test";
@@ -87,49 +85,61 @@ test("latest migration can be re-applied", { skip }, async () => {
   await db.exec(readMigration(latest));
 });
 
-test("every public table has RLS on and no TRUNCATE for browser roles", { skip }, async () => {
-  const tables = await rows(
-    `select c.relname, c.relrowsecurity,
-       (select count(*)::int from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname) as policies
-     from pg_class c join pg_namespace n on n.oid = c.relnamespace
-     where n.nspname = 'public' and c.relkind in ('r', 'p')`
-  );
-  assert.ok(tables.length > 0);
-  for (const t of tables) {
-    assert.equal(t.relrowsecurity, true, `RLS disabled on public.${t.relname}`);
-    for (const role of ["anon", "authenticated"]) {
-      const [{ truncate }] = await rows(
-        `select has_table_privilege($1, $2, 'TRUNCATE') as truncate`,
-        [role, `public.${t.relname}`]
-      );
-      assert.equal(truncate, false, `${role} can TRUNCATE public.${t.relname}`);
-    }
-  }
-});
+/** Every privilege a browser role could use on a table. */
+const TABLE_PRIVILEGES = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"];
 
-test("tables without policies are fully closed to anon and authenticated", { skip }, async () => {
-  const tables = await rows(
-    `select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
-     where n.nspname = 'public' and c.relkind in ('r', 'p')
-       and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname)`
-  );
-  await createVenue([CHOPE]);
-  for (const { relname } of tables) {
-    for (const role of ["anon", "authenticated"]) {
-      for (const priv of ["SELECT", "INSERT", "UPDATE", "DELETE"]) {
-        const [{ ok }] = await rows(`select has_table_privilege($1, $2, $3) as ok`, [
-          role,
-          `public.${relname}`,
-          priv,
-        ]);
-        assert.equal(ok, false, `${role} has ${priv} on public.${relname}`);
+async function publicTables(database) {
+  return (
+    await database.query(
+      `select c.relname, c.relrowsecurity,
+         exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname) as has_policy
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public' and c.relkind in ('r', 'p') order by c.relname`
+    )
+  ).rows;
+}
+
+async function hasPrivilege(database, role, table, privilege) {
+  return (await database.query("select has_table_privilege($1, $2, $3) as ok", [role, `public.${table}`, privilege]))
+    .rows[0].ok;
+}
+
+// Tables without policies must be closed to the browser whichever defaults they were created
+// under: with "legacy" the migrations have to revoke, with "current" they must not grant.
+for (const defaults of ["current", "legacy"]) {
+  test(`tables: RLS on, closed to browser roles, open to service_role (${defaults} default privileges)`, { skip }, async () => {
+    const database = defaults === "current" ? db : await openMigratedDb(undefined, defaults);
+    try {
+      const tables = await publicTables(database);
+      assert.ok(tables.length > 0);
+      for (const { relname, relrowsecurity, has_policy } of tables) {
+        assert.equal(relrowsecurity, true, `RLS disabled on public.${relname}`);
+        for (const role of ["anon", "authenticated"]) {
+          for (const privilege of has_policy ? ["TRUNCATE"] : TABLE_PRIVILEGES) {
+            assert.equal(
+              await hasPrivilege(database, role, relname, privilege),
+              false,
+              `${role} has ${privilege} on public.${relname}`
+            );
+          }
+          if (has_policy) continue;
+          await asRoleIn(database, role, role === "authenticated" ? USER_A : null, () =>
+            assert.rejects(database.query(`select * from public.${relname} limit 1`), /permission denied/)
+          );
+        }
+        for (const privilege of ["SELECT", "INSERT", "UPDATE", "DELETE"]) {
+          assert.equal(
+            await hasPrivilege(database, "service_role", relname, privilege),
+            true,
+            `service_role has no ${privilege} on public.${relname}: the migration must grant it`
+          );
+        }
       }
-      await asRole(role, role === "authenticated" ? USER_A : null, () =>
-        assert.rejects(rows(`select * from public.${relname} limit 1`), /permission denied/)
-      );
+    } finally {
+      if (database !== db) await database.close();
     }
-  }
-});
+  });
+}
 
 test("public functions are service_role only (unless allow-listed)", { skip }, async () => {
   const fns = await rows(
@@ -416,6 +426,35 @@ test("favorites and ratings: constraints, cascades, summaries", { skip }, async 
   const [{ n }] = await rows("select count(*)::int as n from public.favorites where user_id = $1", [USER_B]);
   assert.equal(n, 0);
   await rows("insert into auth.users (id, email) values ($1, 'b@example.test')", [USER_B]);
+});
+
+test("the API's role can add, change, list and remove favorites and ratings", { skip }, async () => {
+  const venueId = (await createVenue([CHOPE])).venue.id;
+  // The same statements PostgREST runs for src/lib/handlers/social.ts.
+  await asRole("service_role", null, async () => {
+    for (let i = 0; i < 2; i++) {
+      await rows("insert into public.favorites (user_id, venue_id) values ($1, $2) on conflict (user_id, venue_id) do nothing", [USER_A, venueId]);
+    }
+    for (const score of [3, 5]) {
+      await rows(
+        `insert into public.ratings (user_id, venue_id, score, updated_at) values ($1, $2, $3, now())
+         on conflict (user_id, venue_id) do update set score = excluded.score, updated_at = excluded.updated_at`,
+        [USER_A, venueId, score]
+      );
+    }
+    const listed = await rows(
+      `select v.id from public.favorites f join public.venues v on v.id = f.venue_id
+         left join public.beer_prices p on p.venue_id = v.id
+       where f.user_id = $1 and f.venue_id = $2`,
+      [USER_A, venueId]
+    );
+    assert.deepEqual(listed, [{ id: venueId }]);
+    assert.deepEqual(await rows("select score from public.ratings where user_id = $1 and venue_id = $2", [USER_A, venueId]), [{ score: 5 }]);
+    for (const table of ["favorites", "ratings"]) {
+      const gone = await rows(`delete from public.${table} where user_id = $1 and venue_id = $2 returning venue_id`, [USER_A, venueId]);
+      assert.equal(gone.length, 1, table);
+    }
+  });
 });
 
 test("update of a missing venue returns null and writes nothing", { skip }, async () => {

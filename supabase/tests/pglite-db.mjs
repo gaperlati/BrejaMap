@@ -17,7 +17,24 @@ export const migrationFiles = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWi
 export const USER_A = "00000000-0000-4000-8000-00000000000a";
 export const USER_B = "00000000-0000-4000-8000-00000000000b";
 
-export const SUPABASE_BOOTSTRAP = `
+/**
+ * Default privileges of the public schema, by Supabase era. Since 2026-10-30 new tables and
+ * sequences get no SELECT/INSERT/UPDATE/DELETE automatically, not even for service_role
+ * (https://github.com/orgs/supabase/discussions/45329), so migrations must grant explicitly.
+ * Function EXECUTE is revoked too, as the Supabase CLI does with auto_expose_new_tables = false.
+ * "legacy" is how the older production tables were created: everything granted to every role, so
+ * migrations must also revoke what the browser roles should not have.
+ */
+const DEFAULT_PRIVILEGES = {
+  legacy: "",
+  current: `
+alter default privileges in schema public revoke select, insert, update, delete on tables from anon, authenticated, service_role;
+alter default privileges in schema public revoke usage, select on sequences from anon, authenticated, service_role;
+alter default privileges in schema public revoke execute on functions from anon, authenticated, service_role;
+`,
+};
+
+const SUPABASE_BOOTSTRAP = `
 create role anon nologin noinherit;
 create role authenticated nologin noinherit;
 create role service_role nologin noinherit bypassrls;
@@ -53,13 +70,17 @@ export function readMigration(file) {
   return readFileSync(join(MIGRATIONS_DIR, file), "utf8");
 }
 
-/** New database with the bootstrap and the first `count` migrations (all by default). */
-export async function openMigratedDb(count = migrationFiles.length) {
+/**
+ * New database with the bootstrap and the first `count` migrations (all by default), under
+ * Supabase's `current` default privileges or the `legacy` ones.
+ */
+export async function openMigratedDb(count = migrationFiles.length, defaults = "current") {
   const { PGlite } = PGLITE_DIR
     ? await import(pathToFileURL(createRequire(join(PGLITE_DIR, "package.json")).resolve("@electric-sql/pglite")).href)
     : await import("@electric-sql/pglite");
   const db = await PGlite.create();
   await db.exec(SUPABASE_BOOTSTRAP);
+  await db.exec(DEFAULT_PRIVILEGES[defaults]);
   for (const file of migrationFiles.slice(0, count)) {
     try {
       await db.exec(readMigration(file));
