@@ -95,6 +95,7 @@ Os testes automatizados cobrem a lógica (filtros, horários, frescor, validaç�
 - [ ] Ler cardápio por foto (com `AI_GATEWAY_API_KEY`): foto boa, foto sem cardápio, foto grande; conferir que nada é salvo sem “Salvar”.
 - [ ] Minha conta: login, favoritar/desfavoritar no detalhe, lista em `/conta`, Remover, Sair.
 - [ ] Avaliação: dar, trocar e remover nota; média só com 3+ notas.
+- [ ] Sinalizar um bar e mudar um preço dele sem login: continua em `/admin`; repetir com login: sai da fila.
 - [ ] `/admin` com e sem `ADMIN_EMAILS`; editar os preços de um bar da fila em outra aba e tocar em “Preços conferidos”: a página avisa e recarrega a fila.
 - [ ] Com Web Analytics ligado, entrar pelo link do e-mail com a aba Rede aberta: nenhuma requisição para `/_vercel/` contém `access_token`.
 - [ ] `/privacidade` atualizada.

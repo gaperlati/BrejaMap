@@ -13,9 +13,9 @@
 -- 3. update_venue_and_prices / create_venue_with_prices take p_attributes (jsonb): only the keys
 --    present are written, a JSON null clears the value. Replacing prices keeps the row (id and
 --    updated_at) of every price that did not change, so editing one price does not refresh the
---    freshness of the others. An edit that really changes the prices clears needs_review (the
---    correction answers "Sinalizar preços incorretos"; a later report sets it again). Confirming
---    a price does not clear it.
+--    freshness of the others. A signed-in edit that really changes the prices clears needs_review
+--    (the correction answers "Sinalizar preços incorretos"; a later report sets it again).
+--    Anonymous edits and confirmations do not clear it.
 -- 4. confirm_beer_price(): "Ainda é esse preço? Sim" bumps one price's updated_at.
 -- 5. favorites and ratings tables (RLS on, no policies: only the API's service role reaches them)
 --    and venue_rating_summaries() for the map.
@@ -239,7 +239,8 @@ begin
     set
       prices_unverified = true,
       -- A real correction answers "Sinalizar preços incorretos"; a later report sets it again.
-      needs_review = case when v_prices_changed then false else needs_review end,
+      -- Anonymous edits keep the report, or anyone could hide it by changing a price by a cent.
+      needs_review = needs_review and not (v_prices_changed and p_edited_by is not null),
       last_edited_by = p_edited_by,
       last_edited_at = now()
     where id = p_venue_id;
@@ -250,7 +251,7 @@ end;
 $$;
 
 comment on function public.update_venue_and_prices(uuid, boolean, boolean, text, boolean, jsonb, uuid, jsonb) is
-  'Atomically updates happy hour, venue attributes and/or replaces the beer prices of a venue (unchanged prices keep updated_at), marking it as community-edited; a real price change clears needs_review. Returns {venue, beer_prices}, or null when the venue does not exist. Used by PATCH /api/venues/[id].';
+  'Atomically updates happy hour, venue attributes and/or replaces the beer prices of a venue (unchanged prices keep updated_at), marking it as community-edited; a real price change by a signed-in user clears needs_review. Returns {venue, beer_prices}, or null when the venue does not exist. Used by PATCH /api/venues/[id].';
 
 -- Same contract as in 004, plus p_attributes.
 create or replace function public.create_venue_with_prices(
