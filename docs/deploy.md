@@ -8,7 +8,7 @@ Produção: https://brejamap.vercel.app (Vercel, projeto ligado ao GitHub; todo 
 
 1. **Migrações primeiro**. O código novo pode depender de funções/tabelas novas; o merge em `master` publica na hora. Ordem:
    1. Abra o PR e espere os checks (`npm run lint`, `npm run test:scripts`, `npm run test:db`, `npm run build`).
-   2. Se o PR traz migração nova em `supabase/migrations/`, rode-a no **SQL Editor** do Supabase (ou `supabase db push`) **antes** do merge. Todas as migrações podem ser rodadas mais de uma vez.
+   2. Se o PR traz migração nova em `supabase/migrations/`, rode-a no **SQL Editor** do Supabase (ou `supabase db push`) **antes** do merge. Toda migração pode ser rodada de novo, mas refazer uma antiga exige rodar também as seguintes, em ordem: a 004 sozinha depois da 005 recria a versão antiga de `update_venue_and_prices` ao lado da nova, e toda edição passa a responder 500 até a 005 rodar outra vez.
    3. Faça o merge; a Vercel publica.
    4. Faça a verificação pós-deploy (seção 3).
 2. **Banco novo do zero**: rode `001` a `005` em ordem e importe os bares do OSM (`npm run import:osm`, ver [osm-import.md](./osm-import.md)). Não há mais seed de bares de exemplo.
@@ -17,7 +17,16 @@ Produção: https://brejamap.vercel.app (Vercel, projeto ligado ao GitHub; todo 
 
 ### Pendências do rollout desta versão (migração 005)
 
-- [x] Rodar `supabase/migrations/005_price_freshness_and_venue_tags.sql` em produção **antes** do merge do PR que a introduz (feito em 06/11/2026). Sem ela: o mapa carrega (sem datas nem avaliações), mas criar/editar bar, confirmar preço, favoritos e avaliações respondem 500.
+- [x] Rodar `supabase/migrations/005_price_freshness_and_venue_tags.sql` em produção **antes** do merge do PR que a introduz (feito em 06/11/2026; ver o próximo item). Sem ela: o mapa carrega (sem datas nem avaliações), mas criar/editar bar, confirmar preço, favoritos e avaliações respondem 500.
+- [ ] Rodar **de novo** o arquivo 005 inteiro, na versão final do PR, **antes** do merge: ele mudou depois de 06/11 (acesso da `service_role` às tabelas e regras de quando uma edição conta). É seguro repetir: preços, datas, favoritos e avaliações ficam como estão. Sem o acesso, favoritos e avaliações respondem 500. Para conferir (tudo deve ser `true`):
+
+  ```sql
+  select t as tabela, bool_and(has_table_privilege('service_role', 'public.' || t, p)) as api_tem_acesso
+  from unnest(array['venues', 'beer_prices', 'write_rate_limits', 'favorites', 'ratings']) as t,
+       unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) as p
+  group by t order by t;
+  ```
+
 - [ ] Supabase → Authentication → URL Configuration → **Redirect URLs**: incluir `https://brejamap.vercel.app/**` (o login pelo Google com redirecionamento e o link do e-mail agora podem voltar para `/conta`; sem isso o Supabase volta para a página inicial, e o login funciona do mesmo jeito).
 - [ ] Opcional: `AI_GATEWAY_API_KEY` (Vercel → AI Gateway → API Keys) para ligar “Ler cardápio por foto”.
 - [ ] Opcional: `ADMIN_EMAILS` com o(s) e-mail(s) de moderação para usar `/admin`.
@@ -42,7 +51,8 @@ Produção: https://brejamap.vercel.app (Vercel, projeto ligado ao GitHub; todo 
 2. Abrir um bar com preço: aparecem “Atualizado há X dias” e “Ainda é esse preço?”.
 3. `GET /api/venues?bounds=-22.05,-47.95,-21.98,-47.85` responde 200 com `venues` (preços com `id` e `updatedAt`).
 4. `/conta` e `/privacidade` abrem; `/admin` mostra “Acesso restrito” para quem não é moderador.
-5. Logs da Vercel sem 5xx novos.
+5. Com login: favoritar um bar e dar uma nota; recarregar e conferir que os dois continuam lá.
+6. Logs da Vercel sem 5xx novos.
 
 ---
 
@@ -78,12 +88,13 @@ Os testes automatizados cobrem a lógica (filtros, horários, frescor, validaç�
 
 - [ ] Mapa: abrir, permitir/negar localização, “Onde estou”, pan/zoom carregando pins, aviso de zoom em área densa.
 - [ ] Busca de endereço no topo.
-- [ ] Filtros: preço máximo, tipo, bairro, happy hour, aberto agora, futebol, reserva, área externa; ordenações (incluindo “Melhor avaliação”); lista vazia com “Adicionar bar”.
+- [ ] Filtros: preço máximo, tipo, bairro, happy hour; ordenações (incluindo “Melhor avaliação”); lista vazia com “Adicionar bar”.
 - [ ] Detalhe do bar: tags, preços com data, “Sim” (mensagem “Confirmado agora”), “Não, corrigir” abre o editor, horário recolhível, “Como chegar”, “Sinalizar preços incorretos”.
 - [ ] Editar preços: mudar um preço e conferir que os outros mantêm a data; ml preservado; Sim/Não/Não sei; horário com virada da meia-noite.
 - [ ] Adicionar bar: login (Google e código por e-mail), local no mapa + “Confirmar local”, preços, atributos, salvar.
 - [ ] Ler cardápio por foto (com `AI_GATEWAY_API_KEY`): foto boa, foto sem cardápio, foto grande; conferir que nada é salvo sem “Salvar”.
 - [ ] Minha conta: login, favoritar/desfavoritar no detalhe, lista em `/conta`, Remover, Sair.
 - [ ] Avaliação: dar, trocar e remover nota; média só com 3+ notas.
-- [ ] `/admin` com e sem `ADMIN_EMAILS`.
+- [ ] `/admin` com e sem `ADMIN_EMAILS`; editar os preços de um bar da fila em outra aba e tocar em “Preços conferidos”: a página avisa e recarrega a fila.
+- [ ] Com Web Analytics ligado, entrar pelo link do e-mail com a aba Rede aberta: nenhuma requisição para `/_vercel/` contém `access_token`.
 - [ ] `/privacidade` atualizada.
