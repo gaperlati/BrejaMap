@@ -110,10 +110,10 @@ export function confirmRateLimitChecks(ip: string, venueId: string, salt: string
   ];
 }
 
-/** Site-wide daily cap on menu-photo extractions (env MENU_PHOTO_DAILY_LIMIT, default 200). */
+/** Site-wide daily cap on menu-photo extractions (env MENU_PHOTO_DAILY_LIMIT, default 200; 0 = off). */
 export function menuPhotoDailyLimit(env: Record<string, string | undefined> = process.env): number {
-  const n = Number(env.MENU_PHOTO_DAILY_LIMIT);
-  return Number.isInteger(n) && n > 0 ? n : DEFAULT_MENU_PHOTO_DAILY_LIMIT;
+  const n = Number(env.MENU_PHOTO_DAILY_LIMIT?.trim() || NaN);
+  return Number.isInteger(n) && n >= 0 ? n : DEFAULT_MENU_PHOTO_DAILY_LIMIT;
 }
 
 /** Checks for POST /api/menu-photo: per user, per IP and a global daily budget. */

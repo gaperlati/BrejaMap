@@ -31,7 +31,7 @@ Produção: https://brejamap.vercel.app (Vercel, projeto ligado ao GitHub; todo 
 - **Falhas do mapa**: evento `map_load_error` no Vercel Web Analytics (Events), com `reason` = `script_error` (chave/restrição do Google Maps), `timeout` ou `missing_key`.
 - **Desempenho**: Speed Insights (Web Vitals reais).
 - **Uso do Supabase**: Supabase → Reports / Usage (banco, egress, Auth). Vale configurar alertas de uso no plano da conta (pendente, dono).
-- **Custo da IA**: Vercel → AI Gateway → uso por modelo. O teto do app é `MENU_PHOTO_DAILY_LIMIT` (padrão 200 leituras/dia no site todo).
+- **Custo da IA**: Vercel → AI Gateway → uso por modelo. O teto do app é `MENU_PHOTO_DAILY_LIMIT` (padrão 200 leituras/dia no site todo; `0` desliga).
 - **Moderação**: `/admin` (com `ADMIN_EMAILS`) ou `select id, name, last_edited_at from venues where needs_review order by last_edited_at desc nulls last;`.
 
 ---

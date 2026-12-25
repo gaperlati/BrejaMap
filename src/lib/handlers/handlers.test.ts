@@ -298,6 +298,8 @@ test("menu photo: 503 without key, 401 without login, never calling the gateway"
   const gw = gateway("{}");
   assert.equal((await readMenuPhoto(deps(db, {}, gw.fetchImpl), photoReq(JPEG))).status, 503);
   assert.equal((await readMenuPhoto(deps(null, photoEnv, gw.fetchImpl), photoReq(JPEG))).status, 503);
+  const off = { ...photoEnv, MENU_PHOTO_DAILY_LIMIT: "0" };
+  assert.equal((await readMenuPhoto(deps(db, off, gw.fetchImpl), photoReq(JPEG))).status, 503, "a limit of 0 turns it off");
   assert.equal((await readMenuPhoto(deps(db, photoEnv, gw.fetchImpl), photoReq(JPEG, "image/jpeg", "bad"))).status, 401);
   assert.equal(gw.calls.length, 0);
 });

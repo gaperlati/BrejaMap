@@ -57,7 +57,7 @@ Adicionar bar, editar preços e sinalizar preços ficam **bloqueados em produç�
 
 ### Anti-abuso
 
-As escritas têm rate limit no Postgres (tabela `write_rate_limits`), por IP com hash SHA-256 + sal (`RATE_LIMIT_SALT`, opcional; padrão: a `SUPABASE_SERVICE_ROLE_KEY`). O IP nunca é gravado. Limites: editar preços 10/10 min por IP e 3/10 min por (IP, bar); criar bar 5/hora por usuário e por IP; sinalizar 5/10 min por IP; confirmar preço 20/10 min por IP e 5/dia por (IP, bar); favoritos 60/10 min e avaliações 30/10 min por usuário; ler cardápio por foto 10/hora por usuário, 15/hora por IP e 200/dia no site todo (`MENU_PHOTO_DAILY_LIMIT`). Ao exceder, a API responde 429 com `Retry-After`. Bares sinalizados ficam com `needs_review = true` e aparecem em `/admin` para quem estiver em `ADMIN_EMAILS`.
+As escritas têm rate limit no Postgres (tabela `write_rate_limits`), por IP com hash SHA-256 + sal (`RATE_LIMIT_SALT`, opcional; padrão: a `SUPABASE_SERVICE_ROLE_KEY`). O IP nunca é gravado. Limites: editar preços 10/10 min por IP e 3/10 min por (IP, bar); criar bar 5/hora por usuário e por IP; sinalizar 5/10 min por IP; confirmar preço 20/10 min por IP e 5/dia por (IP, bar); favoritos 60/10 min e avaliações 30/10 min por usuário; ler cardápio por foto 10/hora por usuário, 15/hora por IP e 200/dia no site todo (`MENU_PHOTO_DAILY_LIMIT`; `0` desliga). Ao exceder, a API responde 429 com `Retry-After`. Bares sinalizados ficam com `needs_review = true` e aparecem em `/admin` para quem estiver em `ADMIN_EMAILS`.
 
 ### Ler cardápio por foto (opcional)
 

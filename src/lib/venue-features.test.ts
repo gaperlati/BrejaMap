@@ -405,6 +405,8 @@ test("confirm and menu-photo rate limits use their own buckets and keys", () => 
   assert.equal(menuPhotoDailyLimit({}), 200);
   assert.equal(menuPhotoDailyLimit({ MENU_PHOTO_DAILY_LIMIT: "30" }), 30);
   assert.equal(menuPhotoDailyLimit({ MENU_PHOTO_DAILY_LIMIT: "-1" }), 200);
+  assert.equal(menuPhotoDailyLimit({ MENU_PHOTO_DAILY_LIMIT: "0" }), 0, "0 turns it off, not back to the default");
+  assert.equal(menuPhotoDailyLimit({ MENU_PHOTO_DAILY_LIMIT: " " }), 200, "blank means unset");
 });
 
 // --- Formatting and filter state -----------------------------------------------------------------

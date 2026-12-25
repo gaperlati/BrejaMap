@@ -3,10 +3,10 @@
  * Returns `{ prices }` read from the menu through Vercel AI Gateway, for the user to review in
  * the price form; nothing is saved and the photo is not stored.
  *
- * Order of checks: kill switch → configured (AI_GATEWAY_API_KEY + database, else 503) → login
- * (401) → declared type (415) and length (413) → bounded body read (413) → magic bytes must match
- * the declared type (415) → rate limits per user, per IP and site-wide daily budget (429; fail
- * closed) → one paid call.
+ * Order of checks: kill switch → configured (AI_GATEWAY_API_KEY + database, and a daily limit above
+ * 0, else 503) → login (401) → declared type (415) and length (413) → bounded body read (413) →
+ * magic bytes must match the declared type (415) → rate limits per user, per IP and site-wide
+ * daily budget (429; fail closed) → one paid call.
  */
 
 import {
@@ -26,7 +26,8 @@ export async function readMenuPhoto(deps: HandlerDeps, request: Request): Promis
   if (blocked) return blocked;
 
   const apiKey = deps.env.AI_GATEWAY_API_KEY?.trim();
-  if (!apiKey || !deps.db) return json({ error: "Menu photo reading is not configured" }, 503);
+  const dailyLimit = menuPhotoDailyLimit(deps.env);
+  if (!apiKey || !deps.db || dailyLimit === 0) return json({ error: "Menu photo reading is not configured" }, 503);
 
   const user = await requestUser(deps.db, request);
   if (!user) return authRequired();
@@ -48,7 +49,7 @@ export async function readMenuPhoto(deps: HandlerDeps, request: Request): Promis
   // Counted only for well-formed requests, right before the paid call.
   const limited = await rateLimited(
     deps.db,
-    menuPhotoRateLimitChecks(clientIp(request.headers), user.id, rateLimitSalt(deps.env), menuPhotoDailyLimit(deps.env))
+    menuPhotoRateLimitChecks(clientIp(request.headers), user.id, rateLimitSalt(deps.env), dailyLimit)
   );
   if (limited) return limited;
 
