@@ -14,7 +14,15 @@ import {
   toRpcPrices,
   type RpcClient,
 } from "./venue-writes";
-import { loadVenuesErrorMessage, reportErrorMessage, saveErrorMessage, type ApiError } from "./api";
+import {
+  confirmErrorMessage,
+  isBackendNotConfigured,
+  isServiceUnavailable,
+  loadVenuesErrorMessage,
+  reportErrorMessage,
+  saveErrorMessage,
+  type ApiError,
+} from "./api";
 
 const VENUE_ID = "11111111-2222-4333-8444-555555555555";
 
@@ -255,9 +263,11 @@ test("loadVenuesErrorMessage never shows raw server text", () => {
   assert.match(loadVenuesErrorMessage(apiError(503, "Database not configured")), /Backend não configurado/);
   assert.match(loadVenuesErrorMessage(apiError(400, "Bounds too large; zoom in")), /aproxime o mapa/);
   const generic = "Não foi possível carregar os bares. Verifique sua conexão e tente novamente.";
-  assert.equal(loadVenuesErrorMessage(apiError(500, "Failed to load venues")), generic);
-  assert.equal(loadVenuesErrorMessage(apiError(500, "<html>Cloudflare</html>")), generic);
   assert.equal(loadVenuesErrorMessage(new TypeError("Failed to fetch")), generic);
+  const ours = "Não foi possível carregar os bares agora. Tente de novo mais tarde.";
+  assert.equal(loadVenuesErrorMessage(apiError(500, "Failed to load venues")), ours);
+  assert.equal(loadVenuesErrorMessage(apiError(500, "<html>Cloudflare</html>")), ours);
+  assert.match(loadVenuesErrorMessage(apiError(429, "API error: 429")), /Aguarde um minuto/);
 });
 
 test("flagVenueForReview: true is ok, false is not_found", async () => {
@@ -294,9 +304,41 @@ test("saveErrorMessage maps 401 and 429 to friendly pt-BR messages", () => {
   assert.equal(saveErrorMessage(apiError(404, "Venue not found")), "Este bar não existe mais.");
   assert.match(saveErrorMessage(apiError(400, "Invalid beer prices")), /R\$ 1 e R\$ 500.*5000 ml/);
   assert.equal(
-    saveErrorMessage(apiError(500, "Failed to check rate limit")),
+    saveErrorMessage(new TypeError("Failed to fetch")),
     "Erro ao salvar. Verifique sua conexão e tente novamente."
   );
+});
+
+test("errors on our side are not blamed on the visitor's connection", () => {
+  for (const status of [500, 503, 504, 540]) {
+    const e = apiError(status, "Failed to load venues");
+    assert.equal(isServiceUnavailable(e), true);
+    for (const message of [saveErrorMessage, reportErrorMessage, confirmErrorMessage, loadVenuesErrorMessage]) {
+      assert.match(message(e), /Tente de novo mais tarde\.$/);
+      assert.doesNotMatch(message(e), /conexão/);
+    }
+  }
+  assert.match(saveErrorMessage(apiError(500, "")), /temporariamente indisponível/);
+  for (const e of [new TypeError("Failed to fetch"), apiError(400, "Invalid bounds"), apiError(429, "")]) {
+    assert.equal(isServiceUnavailable(e), false);
+  }
+});
+
+test("only a missing database counts as the local demo, and only outside production", (t) => {
+  const missing = apiError(503, "Database not configured");
+  assert.equal(isBackendNotConfigured(missing), true);
+  assert.equal(isBackendNotConfigured(apiError(503, "API error: 503")), false, "e.g. a paused deployment");
+  assert.equal(isServiceUnavailable(missing), false);
+  assert.match(loadVenuesErrorMessage(missing), /Backend não configurado/);
+
+  const env = process.env as Record<string, string | undefined>;
+  const before = env.NODE_ENV;
+  t.after(() => {
+    if (before === undefined) delete env.NODE_ENV;
+    else env.NODE_ENV = before;
+  });
+  env.NODE_ENV = "production";
+  assert.equal(isServiceUnavailable(missing), true);
 });
 
 test("reportErrorMessage reuses the save messages for 403/404/429 only", () => {

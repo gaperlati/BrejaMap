@@ -12,6 +12,7 @@ import { AddPricesModal, type VenuePricesEdit } from "@/components/AddPricesModa
 import { AddressSearch } from "@/components/AddressSearch";
 import { FilterChips } from "@/components/FilterChips";
 import { VenueSheet } from "@/components/VenueSheet";
+import { ServiceNotice } from "@/components/ServiceNotice";
 import { MapLoadingPlaceholder } from "@/components/MapLoadingPlaceholder";
 import { REOPEN_ADD_VENUE_KEY } from "@/components/LoginCard";
 import { BEER_TYPE_LABELS } from "@/lib/venue-state";
@@ -36,6 +37,7 @@ export default function Home() {
     userLocation,
     osmLoadState,
     osmError,
+    serviceUnavailable,
     venuesTruncated,
     handleMapBoundsChange,
     handleMapReady,
@@ -136,11 +138,15 @@ export default function Home() {
             activeFilterCount={activeFilterCount}
             onLoadOsmBars={handleLoadPlacesBars}
             osmLoadState={osmLoadState}
-            osmError={osmError}
+            osmError={serviceUnavailable && osmLoadState === "error" ? null : osmError}
             venuesTruncated={venuesTruncated}
           />
         </div>
       </header>
+
+      {serviceUnavailable && (
+        <ServiceNotice retrying={osmLoadState === "loading"} onRetry={handleLoadPlacesBars} />
+      )}
 
       {/* View toggle: Mapa | Lista */}
       <div className="flex-none flex border-b border-stone-800 bg-stone-950/80 px-4 py-2 gap-1">
@@ -207,6 +213,13 @@ export default function Home() {
           <VenueList
             venues={filteredAndSortedVenues}
             totalVenuesCount={venuesInBounds.length}
+            loadStatus={
+              serviceUnavailable || osmLoadState === "error"
+                ? "failed"
+                : osmLoadState === "loading"
+                  ? "loading"
+                  : undefined
+            }
             selectedVenueId={selectedVenueId}
             onSelectVenue={setSelectedVenueId}
             beerTypeLabels={BEER_TYPE_LABELS}

@@ -27,7 +27,7 @@ import { buildCreateVenueArgs, runVenueWrite } from "@/lib/venue-writes";
 import { parseVenueAttributesPatch } from "@/lib/venue-attributes";
 import { fetchRatingSummaries, withRating } from "@/lib/venue-ratings";
 import {
-  authenticateRequest,
+  checkAuth,
   clientIp,
   createRateLimitChecks,
   rateLimitSalt,
@@ -140,7 +140,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const user = await authenticateRequest(supabase, request.headers.get("authorization"));
+  const { user, unavailable } = await checkAuth(supabase, request.headers.get("authorization"));
+  if (unavailable) return NextResponse.json({ error: "Failed to check login" }, { status: 503 });
   if (!user) return authRequiredResponse();
 
   let body: Record<string, unknown>;

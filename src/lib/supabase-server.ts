@@ -14,9 +14,15 @@ if (!url || !serviceRoleKey) {
   );
 }
 
+/** Past this, a database that doesn't answer counts as down instead of leaving the visitor waiting. */
+const SUPABASE_TIMEOUT_MS = 8000;
+
+const fetchWithTimeout: typeof fetch = (input, init) =>
+  fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(SUPABASE_TIMEOUT_MS) });
+
 export const supabase =
   url && serviceRoleKey
-    ? createClient(url, serviceRoleKey, { auth: { persistSession: false } })
+    ? createClient(url, serviceRoleKey, { auth: { persistSession: false }, global: { fetch: fetchWithTimeout } })
     : null;
 
 /** venues columns that have a database default (nullable or `default false`). */

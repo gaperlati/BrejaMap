@@ -7,6 +7,22 @@ import type { BeerPrice, Venue, VenueAttributesPatch } from "@/types";
 
 export type ApiError = Error & { status?: number };
 
+/** The API has no database at all (local demo without Supabase), as opposed to one that is down. */
+export function isBackendNotConfigured(e: unknown): boolean {
+  const err = e as ApiError;
+  return err?.status === 503 && err.message === "Database not configured";
+}
+
+/**
+ * Our side failed (5xx, e.g. the database is paused or restarting): nothing the visitor can fix.
+ * No status means that the request never got an answer, usually the visitor's own connection.
+ */
+export function isServiceUnavailable(e: unknown): boolean {
+  // In development a missing database is a setup step, not an outage.
+  if (process.env.NODE_ENV !== "production" && isBackendNotConfigured(e)) return false;
+  return ((e as ApiError)?.status ?? 0) >= 500;
+}
+
 /** User-facing (pt-BR) message for a failed create/update call. */
 export function saveErrorMessage(e: unknown): string {
   const err = e as ApiError;
@@ -27,6 +43,9 @@ export function saveErrorMessage(e: unknown): string {
     return "Não foi possível salvar: verifique os dados e tente novamente.";
   }
   if (err?.status === 404) return "Este bar não existe mais.";
+  if (isServiceUnavailable(e)) {
+    return "Não foi possível salvar: o BrejaMap está temporariamente indisponível. Tente de novo mais tarde.";
+  }
   return "Erro ao salvar. Verifique sua conexão e tente novamente.";
 }
 
@@ -34,18 +53,24 @@ export function saveErrorMessage(e: unknown): string {
 export function reportErrorMessage(e: unknown): string {
   const status = (e as ApiError)?.status;
   if (status === 403 || status === 404 || status === 429) return saveErrorMessage(e);
+  if (isServiceUnavailable(e)) return "Não foi possível enviar agora. Tente de novo mais tarde.";
   return "Não foi possível enviar. Verifique sua conexão e tente novamente.";
 }
 
-/** User-facing (pt-BR) message for a failed GET /api/venues (map loading). */
+/**
+ * User-facing (pt-BR) message for a failed GET /api/venues (map loading). When our side failed the
+ * page shows `ServiceNotice` instead (see `isServiceUnavailable`).
+ */
 export function loadVenuesErrorMessage(e: unknown): string {
   const err = e as ApiError;
-  if (err?.status === 503) {
-    return "Backend não configurado. Configure Supabase para carregar bares do mapa.";
-  }
   if (err?.status === 400 && err.message?.includes("too large")) {
     return "Área muito grande: aproxime o mapa para buscar bares.";
   }
+  if (isBackendNotConfigured(e)) {
+    return "Backend não configurado. Configure Supabase para carregar bares do mapa.";
+  }
+  if (err?.status === 429) return "Muitas buscas em pouco tempo. Aguarde um minuto e tente de novo.";
+  if (isServiceUnavailable(e)) return "Não foi possível carregar os bares agora. Tente de novo mais tarde.";
   return "Não foi possível carregar os bares. Verifique sua conexão e tente novamente.";
 }
 
@@ -149,6 +174,7 @@ export function confirmErrorMessage(e: unknown): string {
   if (status === 404) return "Este preço mudou. Feche e abra o bar para ver a versão atual.";
   if (status === 429) return "Você já confirmou preços demais por agora. Tente mais tarde.";
   if (status === 403) return saveErrorMessage(e);
+  if (isServiceUnavailable(e)) return "Não foi possível confirmar agora. Tente de novo mais tarde.";
   return "Não foi possível confirmar. Verifique sua conexão e tente novamente.";
 }
 

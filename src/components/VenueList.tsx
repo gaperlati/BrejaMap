@@ -7,6 +7,8 @@ interface VenueListProps {
   venues: Venue[];
   /** Total count before filters (to distinguish "no venues" vs "no matches"). */
   totalVenuesCount?: number;
+  /** Until the bars of this area are loaded, an empty list says nothing about the area. */
+  loadStatus?: "loading" | "failed";
   selectedVenueId: string | null;
   onSelectVenue: (id: string | null) => void;
   beerTypeLabels: Record<BeerType, string>;
@@ -20,6 +22,7 @@ interface VenueListProps {
 export function VenueList({
   venues,
   totalVenuesCount,
+  loadStatus,
   selectedVenueId,
   onSelectVenue,
   beerTypeLabels,
@@ -34,7 +37,13 @@ export function VenueList({
     <div className="min-h-0 pb-2">
       {isEmpty ? (
         <div className="p-6 text-center text-stone-500 text-sm flex flex-col items-center gap-3">
-          {noVenuesAtAll ? (
+          {noVenuesAtAll && loadStatus ? (
+            <p>
+              {loadStatus === "loading"
+                ? "Carregando os bares desta região..."
+                : "Não foi possível carregar os bares desta região."}
+            </p>
+          ) : noVenuesAtAll ? (
             <>
               <p>
                 Nenhum bar nesta região ainda.

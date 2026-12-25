@@ -5,7 +5,7 @@ import { useState } from "react";
 import { CaptchaWidget, TURNSTILE_SITE_KEY } from "@/components/CaptchaWidget";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { resolveGoogleClientId } from "@/lib/google-identity";
-import { getSupabaseBrowser } from "@/lib/supabase-browser";
+import { getSupabaseBrowser, isLoginReachable } from "@/lib/supabase-browser";
 
 /** sessionStorage flag: reopen "Adicionar bar" after returning from the Google login redirect. */
 export const REOPEN_ADD_VENUE_KEY = "brejamap:reopen-add-venue";
@@ -15,6 +15,8 @@ const googleClientId = resolveGoogleClientId(process.env.NEXT_PUBLIC_GOOGLE_CLIE
 
 type Step = "choose" | "email" | "code";
 
+const LOGIN_UNREACHABLE = "O login não está respondendo. Verifique sua conexão ou tente de novo mais tarde.";
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** pt-BR message for a failed login call; never shows the provider's raw text. */
@@ -22,6 +24,8 @@ function loginErrorMessage(error: { status?: number; message?: string } | null |
   if (error?.status === 429 || /rate limit/i.test(error?.message ?? "")) {
     return "Muitas tentativas. Aguarde alguns minutos e tente novamente.";
   }
+  // supabase-js reports a server that can't be reached as status 0.
+  if (error?.status === 0 || (error?.status ?? 0) >= 500) return LOGIN_UNREACHABLE;
   return "Não foi possível entrar agora. Tente novamente.";
 }
 
@@ -75,6 +79,11 @@ export function LoginCard({ context = "add-venue" }: { context?: "add-venue" | "
   const signInWithGoogle = async () => {
     setBusy(true);
     setError(null);
+    if (!(await isLoginReachable())) {
+      setError(LOGIN_UNREACHABLE);
+      setBusy(false);
+      return;
+    }
     if (!forAccount) {
       try {
         sessionStorage.setItem(REOPEN_ADD_VENUE_KEY, "1");

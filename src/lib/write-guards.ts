@@ -210,28 +210,44 @@ export type AuthUser = {
   emailConfirmed: boolean;
 };
 
-/**
- * Verifies the request's Bearer token with Supabase Auth. Returns the user, or null when the
- * token is missing, invalid, expired, or Auth can't be reached.
- */
+export type AuthCheck = {
+  user: AuthUser | null;
+  /** Auth could not be asked (down or unreachable): having no user says nothing about the token. */
+  unavailable: boolean;
+};
+
+/** Verifies the request's Bearer token with Supabase Auth. */
+export async function checkAuth(client: AuthClient, authorization: string | null | undefined): Promise<AuthCheck> {
+  const token = bearerToken(authorization);
+  if (!token) return { user: null, unavailable: false };
+  try {
+    const { data, error } = await client.auth.getUser(token);
+    if (error || !data?.user?.id) {
+      // Auth refuses a token with a 4xx. Anything else (no answer, 5xx, a body that is not from Auth,
+      // or 402 for a restricted project) is not about the token.
+      const status = (error as { status?: number } | null)?.status ?? 0;
+      return { user: null, unavailable: !!error && (status < 400 || status === 402 || status >= 500) };
+    }
+    return {
+      user: {
+        id: data.user.id,
+        email: data.user.email ?? null,
+        emailConfirmed: Boolean(data.user.email_confirmed_at),
+      },
+      unavailable: false,
+    };
+  } catch (e) {
+    console.error("Supabase auth.getUser threw:", e);
+    return { user: null, unavailable: true };
+  }
+}
+
+/** The signed-in user, or null when the token is missing, invalid, expired or can't be checked. */
 export async function authenticateRequest(
   client: AuthClient,
   authorization: string | null | undefined
 ): Promise<AuthUser | null> {
-  const token = bearerToken(authorization);
-  if (!token) return null;
-  try {
-    const { data, error } = await client.auth.getUser(token);
-    if (error || !data?.user?.id) return null;
-    return {
-      id: data.user.id,
-      email: data.user.email ?? null,
-      emailConfirmed: Boolean(data.user.email_confirmed_at),
-    };
-  } catch (e) {
-    console.error("Supabase auth.getUser threw:", e);
-    return null;
-  }
+  return (await checkAuth(client, authorization)).user;
 }
 
 /** Lower-cased e-mails from ADMIN_EMAILS (comma-separated, server-only). Empty = nobody. */

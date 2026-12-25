@@ -110,7 +110,7 @@ Documentação das funcionalidades atuais do app. Atualizada conforme novas tare
   - Preços (POST e PATCH): até 20 itens; tipo válido; marca 1–60 caracteres; preço entre **R$ 1** e **R$ 500** (arredondado a centavos); volume opcional, inteiro, ≤ 5000 ml (`src/lib/price-validation.ts`). Se **qualquer** preço for inválido, a lista inteira é recusada (400 `Invalid beer prices`, “Confira os preços: ...” no modal): salvar substitui todos os preços do bar, então ignorar só o inválido o apagaria.
   - Atributos (POST e PATCH, seção 12): `transmitsFootball`, `acceptsReservations`, `hasOutdoorArea` (booleano ou `null`) e `openingHours` (objeto ou `null`); chave ausente = não muda, `null` = volta a “não informado”; tipo errado → 400 `Invalid <campo>`.
   - PATCH: id precisa ser UUID; tudo é validado antes de acessar o banco; responde 404 se o bar não existe (sem alterar nada); erros do banco retornam 500 (`Failed to update venue` / `Failed to update beer prices`).
-  - Mensagens de erro do banco não são devolvidas ao cliente (só logadas no servidor). No GET, qualquer falha do banco (inclusive Supabase fora do ar) responde 500 com `{ error: "Failed to load venues", venues: [] }`, e o mapa mostra uma mensagem amigável em pt-BR (`loadVenuesErrorMessage` em `src/lib/api.ts`).
+  - Mensagens de erro do banco não são devolvidas ao cliente (só logadas no servidor). No GET, qualquer falha do banco (inclusive Supabase fora do ar) responde 500 com `{ error: "Failed to load venues", venues: [] }`, e o app mostra o aviso de indisponibilidade (seção 9).
 - **Escritas atômicas** (`supabase/migrations/003_atomic_venue_writes.sql`, `src/lib/venue-writes.ts`): o PATCH chama a função Postgres `update_venue_and_prices` e o POST chama `create_venue_with_prices` via `supabase.rpc`, em **uma única ida ao banco**. Cada função roda numa transação: atualizar happy hour, apagar os preços antigos e inserir os novos (ou criar o bar e seus preços) acontece por inteiro ou não acontece; um bar nunca fica com preços apagados ou sem preço por falha no meio. As funções só podem ser executadas pela `service_role`. Sem a migração 003 aplicada, as escritas retornam 500 (o log do servidor indica a migração faltante).
 - **Writes (produção) — interruptor geral**: em produção, toda escrita (criar bar, editar preços, sinalizar) responde 403 a menos que `USER_EDITS_ENABLED=true` (`writesBlockedResponse` em `src/lib/venue-server.ts`). Voltar a variável para `false` desliga todas as escritas depois de um novo deploy; para parar na hora, há um SQL em [deploy.md](./deploy.md#desligar-escritas).
 - **Auth e anti-abuso** (`supabase/migrations/004_auth_rate_limits_and_moderation.sql`, `src/lib/write-guards.ts`):
@@ -253,11 +253,13 @@ Ao selecionar um bar no mapa ou na lista:
 
 ## 9. Erros e compartilhamento
 
+- **Aviso de indisponibilidade** (`src/components/ServiceNotice.tsx`): quando a API falha do nosso lado (5xx, ex.: banco pausado, reiniciando ou sem resposta em 8 s), uma faixa abaixo do topo diz “BrejaMap temporariamente indisponível”, com **Tentar de novo**; ela só some quando uma busca funciona. A lista diz “Não foi possível carregar os bares desta região” em vez de “Nenhum bar nesta região ainda”. Erro sem resposta (sem status) continua sendo tratado como falha de conexão do visitante. A regra é `isServiceUnavailable` (`src/lib/api.ts`), usada também nas mensagens de salvar, sinalizar e confirmar preço; salvar só fica “em memória” quando a API diz que não há banco configurado (demo local).
+- **Login fora do ar**: antes de sair da página para o login do Google por redirecionamento, o app confere se o servidor de login responde (`isLoginReachable`), para o visitante não cair numa página de erro do navegador. Se o Supabase Auth não puder ser consultado ao cadastrar um bar, a API responde 503, e não “faça login”.
 - **Error boundary** (`src/app/error.tsx`): se algo quebrar ao renderizar, aparece "Algo deu errado" com botão **Tentar de novo** em vez de tela em branco. Falhas do Google Maps continuam tratadas dentro de `Map.tsx` (mensagem + timeout de 12 s).
 - **Metadados de compartilhamento** (`src/app/layout.tsx`): título, descrição, Open Graph e Twitter card em pt-BR; `metadataBase` usa `NEXT_PUBLIC_SITE_URL` ou, no Vercel, `VERCEL_PROJECT_PRODUCTION_URL`.
 - **Imagem de compartilhamento** (`src/app/opengraph-image.png` + `.alt.txt`): card estático 1200×630 (usado por WhatsApp, Instagram, X). Para mudar, substitua o PNG.
 
-**Arquivos**: `src/app/error.tsx`, `src/app/layout.tsx`, `src/app/opengraph-image.png`.
+**Arquivos**: `src/components/ServiceNotice.tsx`, `src/lib/supabase-server.ts` (limite de 8 s), `src/app/error.tsx`, `src/app/layout.tsx`, `src/app/opengraph-image.png`.
 
 ---
 
