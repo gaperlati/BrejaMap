@@ -21,8 +21,9 @@ Find the cheapest beer near you. BrejaMap is a crowdsourced map of beer prices a
 
 - **The browser never touches the database.** Every table has row-level security on with no policies, and the public roles have no privileges. All reads and writes go through Next.js API routes that hold the server-side key.
 - **Writes are atomic.** Creating a bar or replacing its prices is a single Postgres function call that runs in one transaction, so a bar never ends up with half its prices deleted.
+- **Edits can be undone.** Postgres triggers keep the previous version of each bar for 180 days, and one SQL function restores a bar to any moment in that window.
 - **Rate limits live in Postgres.** Limits are keyed by a salted SHA-256 hash of the client IP, so raw IPs are never stored. One environment variable (`USER_EDITS_ENABLED`) turns off every write.
-- **Map loading stays cheap.** The client requests `GET /api/venues` for a slightly enlarged bounding box and caches results by area. Dense areas are capped at 500 bars, priced bars first, with a hint to zoom in.
+- **Map loading stays cheap.** The client requests `GET /api/venues` for a slightly enlarged bounding box, rounded to about 1 km so the server never gets the user's exact position, and caches results by area. Dense areas are capped at 500 bars, priced bars first, with a hint to zoom in.
 - **Bars come from an offline OpenStreetMap import.** The script queries Overpass, keeps only bars inside the city's boundary polygon, and is safe to re-run: it never changes existing bars or prices.
 - **Core logic and SQL migrations are tested** with Node's built-in test runner: marker clustering, geocoding ranking, write guards, API handlers, the OSM import and every Postgres migration/RPC against an in-memory PGlite database.
 

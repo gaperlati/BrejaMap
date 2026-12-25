@@ -15,22 +15,35 @@ Produção: https://brejamap.vercel.app (Vercel, projeto ligado ao GitHub; todo 
 3. **Variáveis** (Vercel → Settings → Environment Variables; lista comentada em `.env.example`): obrigatórias `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `USER_EDITS_ENABLED=true`. Opcionais: `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `CONTACT_EMAIL`, `RATE_LIMIT_SALT`, `ADMIN_EMAILS`, `AI_GATEWAY_API_KEY`, `MENU_PHOTO_MODEL`, `MENU_PHOTO_DAILY_LIMIT`. Mudou variável → faça redeploy.
 4. **Emergência**: para parar as edições, ver [Desligar escritas](#desligar-escritas); para voltar atrás, [Desfazer edições](#desfazer-edições).
 
-### Pendências do rollout desta versão (migração 005)
+### Rollout desta versão (migrações 005 e 006), em ordem
 
-- [x] Rodar `supabase/migrations/005_price_freshness_and_venue_tags.sql` em produção **antes** do merge do PR que a introduz (feito em 06/11/2026; ver o próximo item). Sem ela: o mapa carrega (sem datas nem avaliações), mas criar/editar bar, confirmar preço, favoritos e avaliações respondem 500.
-- [ ] Rodar **de novo** o arquivo 005 inteiro, na versão final do PR, **antes** do merge: ele mudou depois de 06/11 (acesso da `service_role` às tabelas e regras de quando uma edição conta). É seguro repetir: preços, datas, favoritos e avaliações ficam como estão. Sem o acesso, favoritos e avaliações respondem 500. Para conferir (tudo deve ser `true`):
+1. [ ] Supabase ativo: se o projeto estiver pausado, reative antes (seção [Banco pausado](#banco-pausado)).
+2. [ ] Rodar no **SQL Editor**, nesta ordem, os arquivos inteiros `005_price_freshness_and_venue_tags.sql` (de novo: mudou depois de aplicado em 06/11/2026) e `006_edit_history_and_rate_limit_rows.sql`. É seguro repetir: preços, datas, favoritos e avaliações ficam como estão, e o código que está no ar continua funcionando. Sem a 005 final, favoritos e avaliações respondem 500.
+3. [ ] Conferir (tudo deve ser `true`):
 
-  ```sql
-  select t as tabela, bool_and(has_table_privilege('service_role', 'public.' || t, p)) as api_tem_acesso
-  from unnest(array['venues', 'beer_prices', 'write_rate_limits', 'favorites', 'ratings']) as t,
-       unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) as p
-  group by t order by t;
-  ```
+   ```sql
+   select 'API acessa ' || t as verificacao,
+          bool_and(has_table_privilege('service_role', 'public.' || t, p)) as ok
+   from unnest(array['venues', 'beer_prices', 'write_rate_limits', 'favorites', 'ratings']) as t,
+        unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) as p
+   group by t
+   union all
+   select 'navegador não acessa nenhuma tabela',
+          not bool_or(has_table_privilege(r, c.oid, 'SELECT, INSERT, UPDATE, DELETE'))
+   from pg_class c, unnest(array['anon', 'authenticated']) as r
+   where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+   union all
+   select 'histórico ligado', count(*) = 2
+   from pg_trigger where tgname in ('beer_prices_history', 'venues_details_history')
+   union all
+   select 'histórico só no SQL Editor', not has_table_privilege('service_role', 'public.venue_history', 'SELECT, INSERT, UPDATE, DELETE')
+   order by 1;
+   ```
 
-- [ ] Supabase → Authentication → URL Configuration → **Redirect URLs**: incluir `https://brejamap.vercel.app/**` (o login pelo Google com redirecionamento e o link do e-mail agora podem voltar para `/conta`; sem isso o Supabase volta para a página inicial, e o login funciona do mesmo jeito).
-- [ ] Opcional: `AI_GATEWAY_API_KEY` (Vercel → AI Gateway → API Keys) para ligar “Ler cardápio por foto”.
-- [ ] Opcional: `ADMIN_EMAILS` com o(s) e-mail(s) de moderação para usar `/admin`.
-- [ ] Opcional: ativar **Web Analytics** e **Speed Insights** no painel da Vercel (o código já está pronto).
+4. [ ] Vercel → Environment Variables: `ADMIN_EMAILS` com o(s) e-mail(s) de moderação (sem ela, denúncias que ninguém com login corrigiu ficam na fila) e `CONTACT_EMAIL` (contato da `/privacidade`).
+5. [ ] Supabase → Authentication → URL Configuration → **Redirect URLs**: incluir `https://brejamap.vercel.app/**` (para o login com redirecionamento e o link do e-mail voltarem para `/conta`).
+6. [ ] Push, CI verde, merge e a verificação da seção 3.
+7. [ ] Opcional: `AI_GATEWAY_API_KEY` (Vercel → AI Gateway → API Keys) para “Ler cardápio por foto”; ativar **Web Analytics** e **Speed Insights** no painel da Vercel; CAPTCHA no login por e-mail (ver [setup.md](./setup.md)).
 
 ---
 
@@ -39,9 +52,28 @@ Produção: https://brejamap.vercel.app (Vercel, projeto ligado ao GitHub; todo 
 - **Erros de API (5xx)**: Vercel → projeto → **Logs**, filtrar por status `5xx` ou pelas mensagens `Supabase rpc ... error`, `AI Gateway answered ...`. Toda rota loga a causa no servidor e devolve só uma mensagem genérica ao cliente. `... not found: run supabase/migrations/...` indica migração faltando.
 - **Falhas do mapa**: evento `map_load_error` no Vercel Web Analytics (Events), com `reason` = `script_error` (chave/restrição do Google Maps), `timeout` ou `missing_key`.
 - **Desempenho**: Speed Insights (Web Vitals reais).
+- **Banco fora do ar**: ver [Banco pausado](#banco-pausado). O histórico de edições ocupa espaço: `select pg_size_pretty(pg_total_relation_size('public.venue_history'));` (o Free tem 500 MB).
 - **Uso do Supabase**: Supabase → Reports / Usage (banco, egress, Auth). Vale configurar alertas de uso no plano da conta (pendente, dono).
 - **Custo da IA**: Vercel → AI Gateway → uso por modelo. O teto do app é `MENU_PHOTO_DAILY_LIMIT` (padrão 200 leituras/dia no site todo; `0` desliga).
 - **Moderação**: `/admin` (com `ADMIN_EMAILS`) ou `select id, name, last_edited_at from venues where needs_review order by last_edited_at desc nulls last;`.
+
+### Banco pausado
+
+Sintoma: o app mostra “BrejaMap temporariamente indisponível” e os logs da Vercel trazem `getaddrinfo ENOTFOUND <projeto>.supabase.co` (o endereço some do DNS) ou status `540`.
+
+- **Por quê**: no plano Free, o Supabase [pausa projetos com pouca atividade em 7 dias](https://supabase.com/docs/guides/platform/free-project-pausing). Ele avisa o dono por e-mail cerca de uma semana antes e de novo ao pausar.
+- **Reativar** (até 1 ano depois da pausa): [painel do Supabase](https://supabase.com/dashboard/organizations) → organização → projeto → **Resume project**. Dados e configurações voltam como estavam. Não precisa de redeploy: o endereço é o mesmo. O plano Free permite [2 projetos ativos](https://supabase.com/docs/guides/platform/billing-faq#how-many-free-projects-can-i-have); se já houver 2, pause um antes.
+- **Backup**: o plano Free [não tem backup automático](https://supabase.com/docs/guides/platform/backups); exporte os dados de vez em quando com o Supabase CLI ([guia oficial](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)) e guarde fora do repositório, porque o arquivo pode conter dados de usuários.
+
+Como evitar (preços conferidos em 25/12/2026):
+
+| Opção | Custo | O que esperar |
+|---|---|---|
+| Reagir ao e-mail de aviso | US$ 0 | Abrir o projeto no painel dentro da semana de aviso [evita a pausa](https://supabase.com/docs/guides/platform/free-project-pausing). Depende de alguém ler o e-mail. |
+| Uso real | US$ 0 | Segundo o Supabase, algumas consultas de usuários por dia costumam bastar. Sem garantia. |
+| Plano Pro | [US$ 25/mês](https://supabase.com/pricing) por organização, mais impostos do cartão | Nunca pausa e guarda 7 dias de backups. Inclui US$ 10 de computação, o suficiente para um projeto Micro; cada projeto a mais na organização custa cerca de US$ 10/mês. |
+
+Não há robô de “ping” neste repositório, de propósito: o Free pausa para economizar servidores ociosos, e simular uso contorna isso. Se o app precisa ficar sempre no ar sem visitas, a opção certa é o Pro.
 
 ### Desligar escritas
 
@@ -86,7 +118,8 @@ A segunda consulta desfaz também as edições anônimas corretas do período. U
 3. `GET /api/venues?bounds=-22.05,-47.95,-21.98,-47.85` responde 200 com `venues` (preços com `id` e `updatedAt`).
 4. `/conta` e `/privacidade` abrem; `/admin` mostra “Acesso restrito” para quem não é moderador.
 5. Com login: favoritar um bar e dar uma nota; recarregar e conferir que os dois continuam lá.
-6. Logs da Vercel sem 5xx novos.
+6. Mudar um preço, rodar no SQL Editor `select * from public.venue_history order by id desc limit 5;` e conferir que o preço antigo aparece.
+7. Logs da Vercel sem 5xx novos.
 
 ---
 
@@ -120,7 +153,7 @@ Se um dia for preciso unir de fato (ex.: um dos dois recebeu preços e o outro a
 
 Os testes automatizados cobrem a lógica (filtros, horários, frescor, validação, handlers das rotas com dublês) e o SQL (PGlite), mas não a interface no navegador. Antes de anunciar uma versão, percorra:
 
-- [ ] Mapa: abrir, permitir/negar localização, “Onde estou”, pan/zoom carregando pins, aviso de zoom em área densa.
+- [ ] Mapa: abrir, permitir/negar localização (com ela, a aba Rede mostra `bounds` com 2 casas decimais), “Onde estou”, pan/zoom carregando pins, aviso de zoom em área densa.
 - [ ] Busca de endereço no topo.
 - [ ] Filtros: preço máximo, tipo, bairro, happy hour; ordenações (incluindo “Melhor avaliação”); lista vazia com “Adicionar bar”.
 - [ ] Detalhe do bar: tags, preços com data, “Sim” (mensagem “Confirmado agora”), “Não, corrigir” abre o editor, horário recolhível, “Como chegar”, “Sinalizar preços incorretos”.
@@ -132,4 +165,5 @@ Os testes automatizados cobrem a lógica (filtros, horários, frescor, validaç�
 - [ ] Sinalizar um bar e mudar um preço dele sem login: continua em `/admin`; repetir com login: sai da fila.
 - [ ] `/admin` com e sem `ADMIN_EMAILS`; editar os preços de um bar da fila em outra aba e tocar em “Preços conferidos”: a página avisa e recarrega a fila.
 - [ ] Com Web Analytics ligado, entrar pelo link do e-mail com a aba Rede aberta: nenhuma requisição para `/_vercel/` contém `access_token`.
+- [ ] Preço abaixo de R$ 1 é recusado com aviso; “Sinalizar” e “Sim” continuam funcionando.
 - [ ] `/privacidade` atualizada.
