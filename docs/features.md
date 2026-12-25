@@ -341,11 +341,11 @@ Ao selecionar um bar no mapa ou na lista:
 
 ## 17. Estatísticas e monitoramento
 
-- **Vercel Web Analytics e Speed Insights** (`<Analytics />` e `<SpeedInsights />` em `src/app/layout.tsx`): visitas e Web Vitals agregados, sem cookies. Só coletam depois de ativados no painel do projeto na Vercel (pendente, dono).
+- **Vercel Web Analytics e Speed Insights** (`src/components/SiteAnalytics.tsx`, usado em `src/app/layout.tsx`): visitas e Web Vitals agregados, sem cookies. Os eventos levam só origem e caminho da página: `stripUrlSecrets` (`src/lib/analytics-privacy.ts`) corta a query string e o fragmento, onde o login por link do e-mail ou por redirecionamento do Google devolve os tokens da sessão. Por isso parâmetros como `utm_source` também não chegam às estatísticas. Só coletam depois de ativados no painel do projeto na Vercel (pendente, dono).
 - **Falha do mapa**: `Map.tsx` envia o evento `map_load_error` (`reason`: `script_error`, `timeout` ou `missing_key`) ao Web Analytics.
 - **Erros de API**: todas as rotas registram falhas do banco/AI Gateway com `console.error` e respondem 5xx sem detalhes internos; acompanhe em Vercel → Logs (filtro por status 5xx). Roteiro em `docs/deploy.md`.
 
-**Arquivos**: `src/app/layout.tsx`, `src/components/Map.tsx`, `docs/deploy.md`.
+**Arquivos**: `src/components/SiteAnalytics.tsx`, `src/lib/analytics-privacy.ts` (+ testes), `src/app/layout.tsx`, `src/components/Map.tsx`, `docs/deploy.md`.
 
 ---
 
