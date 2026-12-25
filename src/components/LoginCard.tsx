@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { CaptchaWidget, TURNSTILE_SITE_KEY } from "@/components/CaptchaWidget";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { resolveGoogleClientId } from "@/lib/google-identity";
 import { getSupabaseBrowser } from "@/lib/supabase-browser";
@@ -64,6 +65,9 @@ export function LoginCard({ context = "add-venue" }: { context?: "add-venue" | "
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [gsiUnavailable, setGsiUnavailable] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaAttempt, setCaptchaAttempt] = useState(0);
+  const waitingForCaptcha = TURNSTILE_SITE_KEY != null && captchaToken == null;
 
   const supabase = getSupabaseBrowser();
   if (!supabase) return null;
@@ -109,14 +113,17 @@ export function LoginCard({ context = "add-venue" }: { context?: "add-venue" | "
   const sendCode = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = email.trim();
-    if (!EMAIL_RE.test(trimmed) || busy) return;
+    if (!EMAIL_RE.test(trimmed) || busy || waitingForCaptcha) return;
     setBusy(true);
     setError(null);
     const { error: err } = await supabase.auth.signInWithOtp({
       email: trimmed,
-      options: { emailRedirectTo: returnUrl() },
+      options: { emailRedirectTo: returnUrl(), captchaToken: captchaToken ?? undefined },
     });
     setBusy(false);
+    // The token works once, even when the call fails.
+    setCaptchaToken(null);
+    setCaptchaAttempt((n) => n + 1);
     if (err) {
       setError(loginErrorMessage(err));
       return;
@@ -204,6 +211,16 @@ export function LoginCard({ context = "add-venue" }: { context?: "add-venue" | "
             required
             className="w-full px-3 py-2 rounded-lg bg-stone-800 border border-stone-700 text-stone-100 placeholder-stone-500"
           />
+          {TURNSTILE_SITE_KEY && (
+            <CaptchaWidget
+              key={captchaAttempt}
+              siteKey={TURNSTILE_SITE_KEY}
+              onToken={setCaptchaToken}
+              onUnavailable={() =>
+                setError("Não foi possível carregar a verificação. Recarregue a página ou entre com o Google.")
+              }
+            />
+          )}
           <div className="flex gap-2">
             <button
               type="button"
@@ -214,7 +231,7 @@ export function LoginCard({ context = "add-venue" }: { context?: "add-venue" | "
             </button>
             <button
               type="submit"
-              disabled={busy || !EMAIL_RE.test(email.trim())}
+              disabled={busy || waitingForCaptcha || !EMAIL_RE.test(email.trim())}
               className="flex-1 px-3 py-2 rounded-lg bg-amber-500 text-sm font-medium text-stone-950 hover:bg-amber-400 disabled:opacity-50"
             >
               {busy ? "Enviando..." : "Enviar código"}

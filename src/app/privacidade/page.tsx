@@ -19,6 +19,9 @@ const UPDATED_AT = "25 de dezembro de 2026";
 /** Owner's contact for privacy requests (server-only env; read at build time). */
 const contactEmail = process.env.CONTACT_EMAIL?.trim() || null;
 
+/** Same variable that turns the CAPTCHA of the e-mail login on (see CaptchaWidget). */
+const usesCaptcha = !!process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim();
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="space-y-2">
@@ -131,6 +134,12 @@ export default function PrivacyPage() {
               busca de endereço e, ao cadastrar um bar, o ponto do pino são enviados diretamente do seu
               navegador ao serviço de busca do OpenStreetMap.
             </li>
+            {usesCaptcha && (
+              <li>
+                <strong className="text-stone-100">Cloudflare Turnstile</strong>: no login por e-mail, verifica
+                se quem pede o código é uma pessoa e recebe dados técnicos do navegador.
+              </li>
+            )}
             <li>
               <strong className="text-stone-100">Supabase</strong> (banco de dados e login) e{" "}
               <strong className="text-stone-100">Vercel</strong> (hospedagem): processam os dados acima

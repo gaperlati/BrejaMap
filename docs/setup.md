@@ -50,6 +50,8 @@ Com `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY` definidas, conf
 
 Opcional: `NEXT_PUBLIC_GOOGLE_CLIENT_ID` faz o “Continuar com Google” usar o Google Identity Services, para a janela do Google mostrar o domínio do site em vez de `<projeto>.supabase.co` (detalhes no `.env.example`).
 
+Opcional: `NEXT_PUBLIC_TURNSTILE_SITE_KEY` mostra um CAPTCHA (Cloudflare Turnstile) no login por e-mail. Ordem: (1) crie o widget no Cloudflare; (2) defina a site key na Vercel e faça o deploy; (3) só então ative Authentication → Bot and Abuse Protection no Supabase, com a secret key. Para desligar, a ordem é a inversa. O login com Google não usa CAPTCHA.
+
 Sem essas variáveis, o card de login não aparece e criar bar responde 401 sempre que o backend estiver configurado. Editar preços e sinalizar preços não exigem login.
 
 ### Escrita em produção
