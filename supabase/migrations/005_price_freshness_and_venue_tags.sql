@@ -47,7 +47,7 @@ end;
 $$;
 
 -- Writes the attribute keys present in p_attributes (JSON null clears). Returns true when any
--- key was present. Shape of each value is validated by the API; types are re-checked here.
+-- stored value changed. Shape of each value is validated by the API; types are re-checked here.
 create or replace function public.apply_venue_attributes(p_venue_id uuid, p_attributes jsonb)
 returns boolean
 language plpgsql
@@ -77,19 +77,30 @@ begin
     end if;
   end loop;
 
-  update public.venues
+  update public.venues v
   set
-    transmits_football = case when p_attributes ? 'transmits_football'
-      then (p_attributes ->> 'transmits_football')::boolean else transmits_football end,
-    accepts_reservations = case when p_attributes ? 'accepts_reservations'
-      then (p_attributes ->> 'accepts_reservations')::boolean else accepts_reservations end,
-    has_outdoor_area = case when p_attributes ? 'has_outdoor_area'
-      then (p_attributes ->> 'has_outdoor_area')::boolean else has_outdoor_area end,
-    opening_hours = case when p_attributes ? 'opening_hours'
-      then nullif(p_attributes -> 'opening_hours', 'null'::jsonb) else opening_hours end
-  where id = p_venue_id;
+    transmits_football = n.transmits_football,
+    accepts_reservations = n.accepts_reservations,
+    has_outdoor_area = n.has_outdoor_area,
+    opening_hours = n.opening_hours
+  from (
+    select
+      case when p_attributes ? 'transmits_football'
+        then (p_attributes ->> 'transmits_football')::boolean else c.transmits_football end as transmits_football,
+      case when p_attributes ? 'accepts_reservations'
+        then (p_attributes ->> 'accepts_reservations')::boolean else c.accepts_reservations end as accepts_reservations,
+      case when p_attributes ? 'has_outdoor_area'
+        then (p_attributes ->> 'has_outdoor_area')::boolean else c.has_outdoor_area end as has_outdoor_area,
+      case when p_attributes ? 'opening_hours'
+        then nullif(p_attributes -> 'opening_hours', 'null'::jsonb) else c.opening_hours end as opening_hours
+    from public.venues c
+    where c.id = p_venue_id
+  ) n
+  where v.id = p_venue_id
+    and (v.transmits_football, v.accepts_reservations, v.has_outdoor_area, v.opening_hours)
+      is distinct from (n.transmits_football, n.accepts_reservations, n.has_outdoor_area, n.opening_hours);
 
-  return true;
+  return found;
 end;
 $$;
 

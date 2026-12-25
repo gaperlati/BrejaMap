@@ -361,6 +361,16 @@ test("resubmitting identical prices and happy hour does not mark the venue as ed
   const changed = await updateVenue(id, { p_update_happy_hour: true, p_has_happy_hour: true, p_happy_hour_details: "18h" });
   assert.equal(changed.venue.prices_unverified, true);
   assert.notEqual(changed.venue.last_edited_at, null);
+
+  // Attributes follow the same rule.
+  const attributes = { transmits_football: true, opening_hours: { mon: [{ open: "18:00", close: "23:00" }] } };
+  await updateVenue(id, { p_attributes: JSON.stringify(attributes) });
+  await rows("update public.venues set prices_unverified = false, last_edited_at = null where id = $1", [id]);
+  const resent = await updateVenue(id, { p_attributes: JSON.stringify({ ...attributes, has_outdoor_area: null }) });
+  assert.equal(resent.venue.prices_unverified, false, "resending the same attributes is not an edit");
+  assert.equal(resent.venue.last_edited_at, null);
+  const cleared = await updateVenue(id, { p_attributes: JSON.stringify({ opening_hours: null }) });
+  assert.equal(cleared.venue.prices_unverified, true);
 });
 
 test("unchanged prices keep their id; duplicates are matched one-to-one", { skip }, async () => {
