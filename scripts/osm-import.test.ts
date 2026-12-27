@@ -81,9 +81,6 @@ test("query matches exactly bar|pub on nodes, ways and relations with centers", 
   const q = buildBarsQuery(SAO_CARLOS_BBOX);
   assert.match(q, /nwr\["amenity"~"\^\(bar\|pub\)\$"\]\(-22\.08,-47\.96,-21\.96,-47\.82\)/);
   assert.match(q, /out center tags;/);
-  const re = /^(bar|pub)$/;
-  assert.ok(re.test("bar") && re.test("pub"));
-  assert.ok(!re.test("bar_restaurant") && !re.test("biergarten_pub") && !re.test("barbecue"));
 });
 
 test("elements map to typed OSM ids with node coords or way/relation centers", () => {

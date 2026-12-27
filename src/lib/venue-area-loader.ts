@@ -9,6 +9,7 @@
  */
 
 import { expandBounds, type Bounds } from "./geo";
+import type { Venue } from "../types";
 import { boundsFromCenterAndZoom, type VenueBboxCache, type VenueCacheEntry } from "./venue-state";
 
 export type VenueAreaLoadEvent =
@@ -42,6 +43,8 @@ export interface VenueAreaLoaderOptions {
 
 export interface VenueAreaLoader {
   request(bounds: Bounds, zoom: number, mode: VenueAreaLoadMode): void;
+  /** A venue saved by the user: updates the cache and any answer still on its way. */
+  replaceVenue(venue: Venue): void;
   /** Drops the pending debounced load and makes any in-flight request stale. */
   cancel(): void;
 }
@@ -57,6 +60,9 @@ export function createVenueAreaLoader(options: VenueAreaLoaderOptions): VenueAre
   let generation = 0;
   let timer: unknown = null;
   let pending: Bounds | null = null;
+  let inFlight = 0;
+  /** Venues saved while a request was in flight: its answer may be older than the save. */
+  const savedMeanwhile = new Map<string, Venue>();
 
   const cancel = () => {
     if (timer != null) timers.clear(timer);
@@ -65,21 +71,28 @@ export function createVenueAreaLoader(options: VenueAreaLoaderOptions): VenueAre
     generation++;
   };
 
-  const load = (bounds: Bounds) => {
+  const load = (bounds: Bounds, useCache = true) => {
     const current = ++generation;
-    const cached = cache.get(bounds);
+    const cached = useCache ? cache.get(bounds) : undefined;
     if (cached) {
       onEvent({ kind: "loaded", entry: cached });
       return;
     }
     onEvent({ kind: "loading" });
     const requestBounds = expandBounds(bounds, overscanFactor);
+    inFlight++;
+    const done = () => {
+      if (--inFlight === 0) savedMeanwhile.clear();
+    };
     fetchArea(requestBounds).then(
-      (entry) => {
+      (answer) => {
+        const entry = { ...answer, venues: answer.venues.map((v) => savedMeanwhile.get(v.id) ?? v) };
+        done();
         cache.set(bounds, requestBounds, entry);
         if (current === generation) onEvent({ kind: "loaded", entry });
       },
       (error) => {
+        done();
         if (current === generation) onEvent({ kind: "error", error });
       }
     );
@@ -94,7 +107,7 @@ export function createVenueAreaLoader(options: VenueAreaLoaderOptions): VenueAre
       }
       if (mode !== "debounced") {
         cancel();
-        load(bounds);
+        load(bounds, mode !== "manual");
         return;
       }
       // While the map moves only the target of the next load changes.
@@ -106,6 +119,10 @@ export function createVenueAreaLoader(options: VenueAreaLoaderOptions): VenueAre
         pending = null;
         if (target) load(target);
       }, debounceMs);
+    },
+    replaceVenue(venue) {
+      cache.replaceVenues([venue]);
+      if (inFlight > 0) savedMeanwhile.set(venue.id, venue);
     },
     cancel,
   };

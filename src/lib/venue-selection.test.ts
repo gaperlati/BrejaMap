@@ -83,14 +83,26 @@ test("selectVenuesForBounds is truncated when the database had more rows than fe
   assert.equal(result.truncated, true);
 });
 
-test("dedupeVenuesByPlace keeps one venue per place, preferring user-added then priced", () => {
+test("dedupeVenuesByPlace keeps one venue per place, preferring priced then oldest", () => {
   const place = { name: " Bar do Zé ", lat: -23.55, lng: -46.63 };
   const osm = venue({ id: "osm", ...place, name: "bar do zé", fromOsm: true });
   const priced = venue({ id: "priced", ...place, beerPrices: [chope(9)] });
-  const user = venue({ id: "user", ...place, userAdded: true });
+  const user = venue({ id: "user", ...place, userAdded: true, beerPrices: [chope(8)], createdAt: "2026-02-01T00:00:00.000Z" });
   const other = venue({ id: "other", lat: -23.56 });
   assert.deepEqual(ids(dedupeVenuesByPlace([osm, priced, other])), ["priced", "other"]);
-  assert.deepEqual(ids(dedupeVenuesByPlace([user, priced, osm])), ["user"]);
+  assert.deepEqual(ids(dedupeVenuesByPlace([osm, user])), ["user"], "a user's priced bar replaces the bare import");
+  assert.deepEqual(ids(dedupeVenuesByPlace([user, priced, osm])), ["priced"]);
+});
+
+test("dedupeVenuesByPlace keeps the original when the same place is added again", () => {
+  const place = { name: "Bar do Zé" };
+  const again = venue({ id: "again", ...place, userAdded: true, beerPrices: [chope(1)], createdAt: "2026-06-01T00:00:00.000Z" });
+  const newImport = venue({ id: "import", ...place, fromOsm: true, createdAt: "2026-07-01T00:00:00.000Z" });
+  for (const source of [{ userAdded: true }, { fromOsm: true }]) {
+    const original = venue({ id: "original", ...place, ...source, beerPrices: [chope(9)] });
+    assert.deepEqual(ids(dedupeVenuesByPlace([original, again, newImport])), ["original"]);
+    assert.deepEqual(ids(dedupeVenuesByPlace([newImport, again, original])), ["original"]);
+  }
 });
 
 /** Deterministic pseudo-random numbers so the dense-area fixture is stable. */

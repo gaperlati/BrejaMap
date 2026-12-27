@@ -8,6 +8,8 @@
 import type { BeerPrice, BeerType, PriceFilter, SortOption, Venue } from "../types";
 import type { VenueFromAPI } from "./api";
 import { distanceKm, expandBounds, type Bounds } from "./geo";
+import { ratingSortValue } from "./venue-ratings";
+import { comparePlacePriority } from "./venue-selection";
 
 export const BEER_TYPE_LABELS: Record<BeerType, string> = {
   chope: "Chope",
@@ -76,9 +78,21 @@ export class VenueBboxCache {
     return undefined;
   }
 
+  /**
+   * Swaps every cached copy of these venues (same id) for the newer version, so panning back to
+   * a cached area never shows prices, confirmations or attributes from before a change.
+   */
+  replaceVenues(venues: Venue[]): void {
+    const newer = new Map(venues.map((v) => [v.id, v]));
+    for (const entry of this.entries.values()) {
+      entry.venues = entry.venues.map((v) => newer.get(v.id) ?? v);
+    }
+  }
+
   set(bounds: Bounds, requestBounds: Bounds, entry: VenueCacheEntry): void {
     const key = bboxCacheKey(bounds);
     this.entries.delete(key);
+    this.replaceVenues(entry.venues);
     if (this.entries.size >= this.maxEntries) {
       const firstKey = this.entries.keys().next().value;
       if (firstKey != null) this.entries.delete(firstKey);
@@ -153,6 +167,8 @@ export function apiVenueToVenue(v: VenueFromAPI): Venue {
   return {
     ...v,
     beerPrices: (v.beerPrices ?? []).map((p) => ({
+      ...(p.id ? { id: p.id } : {}),
+      ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}),
       type: p.type as BeerType,
       label: p.label,
       priceBRL: p.priceBRL,
@@ -170,19 +186,11 @@ export function isFromExternal(venue: Venue): boolean {
   return Boolean(venue.fromOsm || venue.fromGoogle);
 }
 
-function placeScore(venue: Venue): number {
-  return (
-    (venue.userAdded ? 100 : 0) +
-    (venue.beerPrices.length > 0 ? 10 : 0) +
-    Date.parse(venue.createdAt)
-  );
-}
-
 /**
- * Merges freshly loaded external venues into the current state: external venues
- * already in state keep their prices, the external set is capped at `maxExternal`
- * (previously loaded venues are evicted first, oldest first) and venues at the same place
- * are deduplicated, preferring user-added, then priced, then newer entries.
+ * Merges freshly loaded venues into the current state: the fresh copy of a venue always replaces
+ * the one in state, the external set is capped at `maxExternal` (previously loaded venues are
+ * evicted first, oldest first) and venues at the same place are deduplicated, preferring priced,
+ * then older entries (see `comparePlacePriority`).
  */
 export function mergeExternalVenues(
   prevVenues: Venue[],
@@ -190,12 +198,9 @@ export function mergeExternalVenues(
   maxExternal: number = MAX_EXTERNAL_VENUES
 ): Venue[] {
   const fresh = new Map<string, Venue>(newVenues.map((v) => [v.id, v]));
-  const rest = prevVenues.filter((v) => !isFromExternal(v));
-  const previousOnly: Venue[] = [];
-  for (const v of prevVenues.filter(isFromExternal)) {
-    if (!fresh.has(v.id)) previousOnly.push(v);
-    else if (v.beerPrices.length > 0) fresh.set(v.id, v);
-  }
+  const notReloaded = prevVenues.filter((v) => !fresh.has(v.id));
+  const rest = notReloaded.filter((v) => !isFromExternal(v));
+  const previousOnly = notReloaded.filter(isFromExternal);
   // Fresh venues come in API priority order (priced, user-added, nearest): keep them all
   // (up to the cap, head first) and evict previous-only venues, oldest first.
   const freshList = Array.from(fresh.values()).slice(0, maxExternal);
@@ -207,7 +212,7 @@ export function mergeExternalVenues(
   for (const venue of [...rest, ...merged]) {
     const key = venueKeyByPlace(venue);
     const current = byPlace.get(key);
-    if (!current || placeScore(venue) >= placeScore(current)) {
+    if (!current || comparePlacePriority(venue, current) >= 0) {
       byPlace.set(key, venue);
     }
   }
@@ -239,6 +244,26 @@ export interface VenueFilterOptions {
   mapCenter: { lat: number; lng: number };
 }
 
+/** Filter fields that count as "active" for the Filtros chip and "Limpar filtros". */
+export interface ActiveFilterState {
+  maxPrice: PriceFilter;
+  beerType: BeerType | "";
+  neighborhood: string;
+  happyHourOnly: boolean;
+  sort: SortOption;
+}
+
+/** How many filters differ from the defaults (sort counts when it isn't "Menor preço"). */
+export function countActiveFilters(state: ActiveFilterState): number {
+  return (
+    Number(state.maxPrice != null) +
+    Number(state.beerType !== "") +
+    Number(state.neighborhood !== "") +
+    Number(state.happyHourOnly) +
+    Number(state.sort !== "price_asc")
+  );
+}
+
 /**
  * Venues visible on the map that pass the filters, in the requested order. Type and budget
  * must be met by the same beer; price sorting uses the cheapest matching beer.
@@ -266,6 +291,8 @@ export function filterAndSortVenues(venues: Venue[], options: VenueFilterOptions
     list.sort((a, b) => comparePrices(price.get(a)!, price.get(b)!, direction));
   } else if (sort === "name") {
     list.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  } else if (sort === "rating") {
+    list.sort((a, b) => ratingSortValue(b) - ratingSortValue(a) || getMinBeerPrice(a) - getMinBeerPrice(b));
   } else if (sort === "distance") {
     // Without a known user position, "nearest" means nearest to the map center.
     const origin = options.userLocation ?? options.mapCenter;

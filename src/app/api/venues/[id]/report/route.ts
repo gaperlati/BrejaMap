@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { crossSiteBlocked } from "@/lib/handlers/common";
 import { supabase } from "@/lib/supabase-server";
 import { isUuid, rateLimitedResponse, writesBlockedResponse } from "@/lib/venue-server";
 import { flagVenueForReview } from "@/lib/venue-writes";
@@ -15,7 +16,7 @@ export async function POST(
 ) {
   const { id } = await params;
 
-  const blocked = writesBlockedResponse();
+  const blocked = writesBlockedResponse() ?? crossSiteBlocked(request);
   if (blocked) return blocked;
 
   if (!id || !isUuid(id)) {

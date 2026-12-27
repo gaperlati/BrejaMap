@@ -1,5 +1,7 @@
 # MisterGoodBeer – informações e avaliação para Brasil
 
+Análise do início do projeto. O que já foi feito está no [ROADMAP.md](./ROADMAP.md).
+
 ## Dados e funcionalidades do MGB
 
 | Informação / recurso | Descrição | Bom para Brasil? |

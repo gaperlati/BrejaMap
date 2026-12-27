@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { CaptchaWidget, TURNSTILE_SITE_KEY } from "@/components/CaptchaWidget";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { resolveGoogleClientId } from "@/lib/google-identity";
-import { getSupabaseBrowser } from "@/lib/supabase-browser";
+import { getSupabaseBrowser, isLoginReachable } from "@/lib/supabase-browser";
 
 /** sessionStorage flag: reopen "Adicionar bar" after returning from the Google login redirect. */
 export const REOPEN_ADD_VENUE_KEY = "brejamap:reopen-add-venue";
@@ -14,6 +15,8 @@ const googleClientId = resolveGoogleClientId(process.env.NEXT_PUBLIC_GOOGLE_CLIE
 
 type Step = "choose" | "email" | "code";
 
+const LOGIN_UNREACHABLE = "O login não está respondendo. Verifique sua conexão ou tente de novo mais tarde.";
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** pt-BR message for a failed login call; never shows the provider's raw text. */
@@ -21,6 +24,8 @@ function loginErrorMessage(error: { status?: number; message?: string } | null |
   if (error?.status === 429 || /rate limit/i.test(error?.message ?? "")) {
     return "Muitas tentativas. Aguarde alguns minutos e tente novamente.";
   }
+  // supabase-js reports a server that can't be reached as status 0.
+  if (error?.status === 0 || (error?.status ?? 0) >= 500) return LOGIN_UNREACHABLE;
   return "Não foi possível entrar agora. Tente novamente.";
 }
 
@@ -48,19 +53,25 @@ function GoogleIcon() {
 }
 
 /**
- * Login shown in "Adicionar bar" when the visitor is signed out: Google, or e-mail with a
+ * Login shown in "Adicionar bar" and "Minha conta" when the visitor is signed out: Google, or e-mail with a
  * 6-digit code (typed here, without leaving the page) or the link sent in the same e-mail.
  * Google uses Google Identity Services + `signInWithIdToken` (consent shows our own origin)
  * when NEXT_PUBLIC_GOOGLE_CLIENT_ID is set, else (or if the GIS script fails) the
  * `signInWithOAuth` redirect.
  */
-export function LoginCard() {
+export function LoginCard({ context = "add-venue" }: { context?: "add-venue" | "account" }) {
+  const forAccount = context === "account";
+  /** Where Google/link logins come back to (must be allowed in Supabase Auth → Redirect URLs). */
+  const returnUrl = () => window.location.origin + (forAccount ? "/conta" : "");
   const [step, setStep] = useState<Step>("choose");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [gsiUnavailable, setGsiUnavailable] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaAttempt, setCaptchaAttempt] = useState(0);
+  const waitingForCaptcha = TURNSTILE_SITE_KEY != null && captchaToken == null;
 
   const supabase = getSupabaseBrowser();
   if (!supabase) return null;
@@ -68,14 +79,21 @@ export function LoginCard() {
   const signInWithGoogle = async () => {
     setBusy(true);
     setError(null);
-    try {
-      sessionStorage.setItem(REOPEN_ADD_VENUE_KEY, "1");
-    } catch {
-      // Private mode etc.: the user just reopens the modal by hand.
+    if (!(await isLoginReachable())) {
+      setError(LOGIN_UNREACHABLE);
+      setBusy(false);
+      return;
+    }
+    if (!forAccount) {
+      try {
+        sessionStorage.setItem(REOPEN_ADD_VENUE_KEY, "1");
+      } catch {
+        // Private mode etc.: the user just reopens the modal by hand.
+      }
     }
     const { error: err } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: window.location.origin },
+      options: { redirectTo: returnUrl() },
     });
     // On success the browser is already navigating away.
     if (err) {
@@ -104,14 +122,17 @@ export function LoginCard() {
   const sendCode = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = email.trim();
-    if (!EMAIL_RE.test(trimmed) || busy) return;
+    if (!EMAIL_RE.test(trimmed) || busy || waitingForCaptcha) return;
     setBusy(true);
     setError(null);
     const { error: err } = await supabase.auth.signInWithOtp({
       email: trimmed,
-      options: { emailRedirectTo: window.location.origin },
+      options: { emailRedirectTo: returnUrl(), captchaToken: captchaToken ?? undefined },
     });
     setBusy(false);
+    // The token works once, even when the call fails.
+    setCaptchaToken(null);
+    setCaptchaAttempt((n) => n + 1);
     if (err) {
       setError(loginErrorMessage(err));
       return;
@@ -139,10 +160,13 @@ export function LoginCard() {
   return (
     <div className="rounded-xl border border-amber-500/40 bg-stone-900/60 p-4 space-y-4">
       <div>
-        <h3 className="text-base font-semibold text-stone-100">Entre para cadastrar um novo bar</h3>
+        <h3 className="text-base font-semibold text-stone-100">
+          {forAccount ? "Entre na sua conta" : "Entre para cadastrar um novo bar"}
+        </h3>
         <p className="mt-1 text-sm text-stone-400">
-          Para evitar spam, pedimos um login rápido antes de adicionar bares. Editar preços em bares
-          existentes não exige login.
+          {forAccount
+            ? "Com login você salva favoritos, avalia bares e preenche preços a partir da foto do cardápio. Editar preços não exige login."
+            : "Para evitar spam, pedimos um login rápido antes de adicionar bares. Editar preços em bares existentes não exige login."}
         </p>
       </div>
 
@@ -196,6 +220,16 @@ export function LoginCard() {
             required
             className="w-full px-3 py-2 rounded-lg bg-stone-800 border border-stone-700 text-stone-100 placeholder-stone-500"
           />
+          {TURNSTILE_SITE_KEY && (
+            <CaptchaWidget
+              key={captchaAttempt}
+              siteKey={TURNSTILE_SITE_KEY}
+              onToken={setCaptchaToken}
+              onUnavailable={() =>
+                setError("Não foi possível carregar a verificação. Recarregue a página ou entre com o Google.")
+              }
+            />
+          )}
           <div className="flex gap-2">
             <button
               type="button"
@@ -206,7 +240,7 @@ export function LoginCard() {
             </button>
             <button
               type="submit"
-              disabled={busy || !EMAIL_RE.test(email.trim())}
+              disabled={busy || waitingForCaptcha || !EMAIL_RE.test(email.trim())}
               className="flex-1 px-3 py-2 rounded-lg bg-amber-500 text-sm font-medium text-stone-950 hover:bg-amber-400 disabled:opacity-50"
             >
               {busy ? "Enviando..." : "Enviar código"}

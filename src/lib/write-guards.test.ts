@@ -10,6 +10,7 @@ import {
   RATE_LIMITS,
   authenticateRequest,
   bearerToken,
+  checkAuth,
   clientIp,
   consumeRateLimits,
   createRateLimitChecks,
@@ -199,7 +200,11 @@ function fakeAuth(result: { user: { id: string; email?: string | null } | null; 
 
 test("authenticateRequest returns the verified user", async () => {
   const { client, tokens } = fakeAuth({ user: { id: "user-1", email: "a@b.com" } });
-  assert.deepEqual(await authenticateRequest(client, "Bearer tok"), { id: "user-1", email: "a@b.com" });
+  assert.deepEqual(await authenticateRequest(client, "Bearer tok"), {
+    id: "user-1",
+    email: "a@b.com",
+    emailConfirmed: false,
+  });
   assert.deepEqual(tokens, ["tok"]);
 });
 
@@ -220,9 +225,23 @@ test("authenticateRequest: invalid token, error or outage is unauthenticated", a
   assert.equal(await authenticateRequest(fakeAuth(new TypeError("fetch failed")).client, "Bearer tok"), null);
 });
 
+test("checkAuth tells a refused token from a login server that can't be asked", async (t) => {
+  silenceConsoleError(t);
+  const unavailable = async (response: Parameters<typeof fakeAuth>[0], header: string | null = "Bearer tok") =>
+    (await checkAuth(fakeAuth(response).client, header)).unavailable;
+  assert.equal(await unavailable({ user: null, error: { status: 0, message: "fetch failed" } }), true);
+  assert.equal(await unavailable({ user: null, error: { status: 503, message: "restarting" } }), true);
+  assert.equal(await unavailable({ user: null, error: { status: 402, message: "restricted" } }), true);
+  assert.equal(await unavailable({ user: null, error: { message: "Project paused" } }), true, "AuthUnknownError has no status");
+  assert.equal(await unavailable(new TypeError("fetch failed")), true);
+  assert.equal(await unavailable({ user: null, error: { status: 403, message: "expired" } }), false);
+  assert.equal(await unavailable({ user: { id: "user-1" } }), false);
+  assert.equal(await unavailable({ user: null }, null), false, "no token, nothing to ask");
+});
+
 test("authenticateRequest: user without email maps to email null", async () => {
   const { client } = fakeAuth({ user: { id: "user-2" } });
-  assert.deepEqual(await authenticateRequest(client, "Bearer tok"), { id: "user-2", email: null });
+  assert.deepEqual(await authenticateRequest(client, "Bearer tok"), { id: "user-2", email: null, emailConfirmed: false });
 });
 
 // --- Route responses (401 / 429) --------------------------------------------------------------

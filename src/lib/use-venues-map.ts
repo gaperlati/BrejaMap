@@ -7,11 +7,12 @@ import {
   loadVenuesErrorMessage,
   createVenue,
   updateVenuePrices,
+  isBackendNotConfigured,
+  isServiceUnavailable,
   saveErrorMessage,
-  type ApiError,
 } from "@/lib/api";
 import type { Bounds } from "@/lib/geo";
-import { attachMapHandle, type MapHandle } from "@/lib/mapHandle";
+import { attachMapHandle, type MapHandle, type MapViewport } from "@/lib/mapHandle";
 import { getAccessToken } from "@/lib/supabase-browser";
 import { createVenueAreaLoader, projectViewportBounds } from "@/lib/venue-area-loader";
 import {
@@ -21,7 +22,8 @@ import {
   mergeExternalVenues,
   VenueBboxCache,
 } from "@/lib/venue-state";
-import type { Venue } from "@/types";
+import type { Venue, VenueAttributesPatch } from "@/types";
+import { applyVenueAttributesPatch } from "@/lib/venue-attributes";
 
 /** Zoom threshold: allow places search when zoom >= this. */
 const PLACES_ZOOM_THRESHOLD = 12;
@@ -54,6 +56,8 @@ export function useVenuesMap() {
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [osmLoadState, setOsmLoadState] = useState<OsmLoadState>("idle");
   const [osmError, setOsmError] = useState<string | null>(null);
+  /** The last load failed on our side. Stays on while retrying, until a load works. */
+  const [serviceUnavailable, setServiceUnavailable] = useState(false);
   /** The last loaded view hit the API cap: some bars in it are not shown until the user zooms in. */
   const [venuesTruncated, setVenuesTruncated] = useState(false);
   /** Live map handle from `Map`'s `onReady` (null while the map isn't mounted). */
@@ -87,11 +91,13 @@ export function useVenuesMap() {
             setVenuesTruncated(event.entry.truncated);
             setOsmLoadState("success");
             setOsmError(null);
+            setServiceUnavailable(false);
             break;
           case "error":
             setVenuesTruncated(false);
             setOsmLoadState("error");
             setOsmError(loadVenuesErrorMessage(event.error));
+            setServiceUnavailable(isServiceUnavailable(event.error));
             break;
           case "cleared":
             setVenues((prev) => prev.filter((v) => !isFromExternal(v)));
@@ -100,6 +106,7 @@ export function useVenuesMap() {
             setOsmLoadState("idle");
             break;
           case "zoom-too-low":
+            setOsmLoadState("idle"); // nothing is loading or failed any more; the message below replaces it
             setOsmError("Dê mais zoom no mapa para buscar bares desta área.");
             break;
         }
@@ -109,14 +116,10 @@ export function useVenuesMap() {
 
   // Sync map view to state when user pans/zooms; clear venues when zoom < threshold; trigger auto-load when zoom >= threshold
   const handleMapBoundsChange = useCallback(
-    (bounds: Bounds, zoom: number, reason: "idle" | "changing") => {
+    ({ bounds, center, zoom }: MapViewport, reason: "idle" | "changing") => {
       // Evita feedback/jank: enquanto o usuário arrasta, não sincronizamos center/zoom/state
       // com props (isso causa loop com `map.panTo`/`map.setZoom` no componente Map).
       if (reason === "idle") {
-        const center = {
-          lat: (bounds.south + bounds.north) / 2,
-          lng: (bounds.west + bounds.east) / 2,
-        };
         // The first idle report at the default view comes from the initial mount, not the user.
         if (
           zoom !== DEFAULT_ZOOM ||
@@ -230,8 +233,8 @@ export function useVenuesMap() {
   }, [goToLocation]);
 
   /**
-   * Saves through the API. Only when the backend isn't configured at all (503, e.g. local
-   * demo without Supabase) do we keep the change in memory; any other failure is thrown as a
+   * Saves through the API. Only when the backend isn't configured at all (local demo without
+   * Supabase) do we keep the change in memory; any other failure is thrown as a
    * user-facing message so the modal can show it instead of pretending the save worked.
    */
   const handleAddVenue = useCallback(async (
@@ -249,13 +252,17 @@ export function useVenuesMap() {
           state: venue.state,
           lat: venue.lat,
           lng: venue.lng,
+          transmitsFootball: venue.transmitsFootball,
+          acceptsReservations: venue.acceptsReservations,
+          hasOutdoorArea: venue.hasOutdoorArea,
+          openingHours: venue.openingHours,
           beerPrices: venue.beerPrices,
           hasHappyHour: venue.hasHappyHour,
           happyHourDetails: venue.happyHourDetails,
         }, accessToken)
       );
     } catch (e) {
-      if ((e as ApiError).status !== 503) throw new Error(saveErrorMessage(e));
+      if (!isBackendNotConfigured(e)) throw new Error(saveErrorMessage(e));
       saved = {
         ...venue,
         id: crypto.randomUUID(),
@@ -266,22 +273,45 @@ export function useVenuesMap() {
     setVenues((prev) => [...prev, saved]);
   }, []);
 
-  const handleUpdateVenuePrices = useCallback(async (updatedVenue: Venue) => {
-    let saved: Venue;
-    try {
-      saved = apiVenueToVenue(
-        await updateVenuePrices(updatedVenue.id, {
-          beerPrices: updatedVenue.beerPrices,
-          hasHappyHour: updatedVenue.hasHappyHour,
-          happyHourDetails: updatedVenue.happyHourDetails,
-        }, await getAccessToken())
-      );
-    } catch (e) {
-      if ((e as ApiError).status !== 503) throw new Error(saveErrorMessage(e));
-      saved = updatedVenue;
-    }
-    setVenues((prev) => prev.map((v) => (v.id === updatedVenue.id ? saved : v)));
-  }, []);
+  /**
+   * Puts a venue saved by the API (edit, "Ainda é esse preço? Sim", rating) into state and into
+   * every cached area, so a later pan back to a cached view shows the saved version.
+   */
+  const handleVenueSaved = useCallback((saved: Venue) => {
+    loader.replaceVenue(saved);
+    setVenues((prev) => prev.map((v) => (v.id === saved.id ? saved : v)));
+  }, [loader]);
+
+  /** `attributes` holds only what the user changed (absent = unchanged, null = clear). */
+  const handleUpdateVenuePrices = useCallback(
+    async ({ venue: updatedVenue, attributes }: { venue: Venue; attributes: VenueAttributesPatch }) => {
+      let saved: Venue;
+      try {
+        saved = apiVenueToVenue(
+          await updateVenuePrices(
+            updatedVenue.id,
+            {
+              beerPrices: updatedVenue.beerPrices.map(({ type, label, priceBRL, volumeMl }) => ({
+                type,
+                label,
+                priceBRL,
+                volumeMl,
+              })),
+              hasHappyHour: updatedVenue.hasHappyHour,
+              happyHourDetails: updatedVenue.happyHourDetails,
+              ...attributes,
+            },
+            await getAccessToken()
+          )
+        );
+      } catch (e) {
+        if (!isBackendNotConfigured(e)) throw new Error(saveErrorMessage(e));
+        saved = applyVenueAttributesPatch(updatedVenue, attributes);
+      }
+      handleVenueSaved(saved);
+    },
+    [handleVenueSaved]
+  );
 
   return {
     venues,
@@ -292,6 +322,7 @@ export function useVenuesMap() {
     userLocation,
     osmLoadState,
     osmError,
+    serviceUnavailable,
     venuesTruncated,
     mapHandleRef,
     handleMapBoundsChange,
@@ -301,5 +332,6 @@ export function useVenuesMap() {
     handleLocateMe,
     handleAddVenue,
     handleUpdateVenuePrices,
+    handleVenueSaved,
   };
 }

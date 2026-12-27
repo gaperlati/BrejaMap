@@ -5,7 +5,7 @@ import {
   type VenueRow,
   type BeerPriceRow,
   rowToVenue,
-  sanitizeBeerPrices,
+  parseBeerPrices,
   cleanString,
   isInsideSpState,
   writesBlockedResponse,
@@ -18,10 +18,16 @@ import {
   MAX_VENUES_PER_REQUEST,
   MAX_VENUE_CANDIDATES_PER_TIER,
 } from "@/lib/venue-server";
-import { dedupeVenuesByPlace, selectVenuesForBounds } from "@/lib/venue-selection";
-import { buildCreateVenueArgs, runVenueWrite } from "@/lib/venue-writes";
 import {
-  authenticateRequest,
+  collapseOsmNearDuplicates,
+  dedupeVenuesByPlace,
+  selectVenuesForBounds,
+} from "@/lib/venue-selection";
+import { buildCreateVenueArgs, runVenueWrite } from "@/lib/venue-writes";
+import { parseVenueAttributesPatch } from "@/lib/venue-attributes";
+import { fetchRatingSummaries, withRating } from "@/lib/venue-ratings";
+import {
+  checkAuth,
   clientIp,
   createRateLimitChecks,
   rateLimitSalt,
@@ -107,13 +113,15 @@ export async function GET(request: NextRequest) {
     rowToVenue(row, row.beer_prices ?? [])
   );
   const { venues, truncated } = selectVenuesForBounds(
-    dedupeVenuesByPlace(mappedVenues),
+    collapseOsmNearDuplicates(dedupeVenuesByPlace(mappedVenues)),
     { south, west, north, east },
     MAX_VENUES_PER_REQUEST,
     moreInDatabase
   );
 
-  return NextResponse.json({ venues, truncated });
+  // Ratings come from one aggregate call for the venues actually returned (none on failure).
+  const ratings = await fetchRatingSummaries(db, venues.map((v) => v.id));
+  return NextResponse.json({ venues: venues.map((v) => withRating(v, ratings.get(v.id))), truncated });
 }
 
 /**
@@ -132,7 +140,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const user = await authenticateRequest(supabase, request.headers.get("authorization"));
+  const { user, unavailable } = await checkAuth(supabase, request.headers.get("authorization"));
+  if (unavailable) return NextResponse.json({ error: "Failed to check login" }, { status: 503 });
   if (!user) return authRequiredResponse();
 
   let body: Record<string, unknown>;
@@ -144,7 +153,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const name = cleanString(body.name, MAX_NAME_LEN + 1);
   const lat = body.lat;
   const lng = body.lng;
 
@@ -166,13 +175,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const beerPrices = sanitizeBeerPrices(body.beerPrices);
-  if (beerPrices.length === 0) {
-    return NextResponse.json(
-      { error: "At least one valid beer price is required" },
-      { status: 400 }
-    );
+  const attributes = parseVenueAttributesPatch(body);
+  if (!attributes.ok) {
+    return NextResponse.json({ error: `Invalid ${attributes.field}` }, { status: 400 });
   }
+
+  const beerPrices = parseBeerPrices(body.beerPrices);
+  if (!beerPrices) return NextResponse.json({ error: "Invalid beer prices" }, { status: 400 });
 
   const hasHappyHour = body.hasHappyHour === true;
   const happyHourDetails = cleanString(body.happyHourDetails, MAX_HAPPY_HOUR_DETAILS_LEN);
@@ -199,6 +208,7 @@ export async function POST(request: NextRequest) {
       hasHappyHour,
       happyHourDetails,
       beerPrices,
+      attributes: attributes.patch,
       createdBy: user.id,
     })
   );
